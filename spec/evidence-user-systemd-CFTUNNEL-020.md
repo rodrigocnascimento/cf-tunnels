@@ -186,3 +186,51 @@ recovery guards, borrowed system dependency boundaries, duplicate inventories,
 multiple JSON documents, cross-zone configs, global artifact rejection, private
 record permissions, symlink rejection and externally changed artifacts are
 covered. Production services and installed files were not modified.
+
+## Recoverable publication foundation
+
+`lib/service-transaction.sh` adds a shared-lock publication/recovery API. Its
+input is a validated private ownership record plus private payloads named by
+SHA-256. It refuses existing unowned artifacts, changed owned artifacts,
+ownership drops and borrowed dependency publication. Previous files retain their
+recorded mode on rollback; newly published binaries use 755, templates and state
+use 600, private stage/scratch directories use 700. Controlled links retain their
+exact recorded targets. Backups and the intent manifest are flushed with GNU
+`sync -f` before any live replacement. Destination-local scratch directories
+allow atomic per-file renames when XDG roots use different filesystems; actual
+cross-filesystem integration is still a verification gate.
+
+Intent enumerates exact previous/next images, hashes and paths, with the ownership
+record published last. Recovery validates all authority/images before writing,
+accepts only previous/next live images, and preserves an unexpected external edit
+with pending state intact. Interrupted unconfirmed publication restores the old
+set. A flushed commit marker selects the new set and finishes cleanup instead.
+Interrupted rollback is retryable. Retirement validates directory contents and
+never follows transaction/scratch symlinks or recursively removes unknown state.
+Failure before publishing intent leaves live artifacts unchanged; a failed or
+corrupt recovery blocks ordinary mutations through the existing lock guard.
+Process failure cannot be handled solely with a trap: durable state survives
+SIGKILL. Normal failures/signals additionally attempt immediate recovery.
+
+Eighteen isolated regression functions cover fresh installation and
+update with spaces/Unicode/percent/dollar paths, mode preservation, borrowed dependency references, unowned/external
+conflicts, payload damage, failure before intent, failure and SIGKILL at every
+live rename, initial-install rollback to absence, repeated recovery, SIGKILL in
+rollback, durable committed cleanup, damaged backups, manifest/record authority
+mismatch, global-path and symlink rejection, unknown snapshot preservation, partial scratch
+copy recovery, and unlocked callback rejection.
+No systemd or Cloudflare commands are part of these tests.
+
+This is an internal foundation, not a migrated installation. Operational
+consumers, staged-runtime/readiness validation, journal/drop-in reconciliation,
+daemon reload handling, legacy migration and remaining staging/fsync/cleanup
+failure injection are pending. Abandoned pre-intent stage directories or retired
+backups after an untrappable failure may remain private; verified cleanup policy
+is still required in installer/uninstaller integration. ROOT-011 and ROOT-022
+remain unchecked rather than treating these tests as the complete rollout gate.
+
+Verification: the full shell suite passed **209 checks, 0 failures**. After final
+review of trap scope, complete-image verification and unknown snapshot handling,
+all **18 transaction regressions were rerun successfully** against the final
+module. Shell syntax and staged whitespace checks passed. No live installation,
+service, Cloudflare resource or application version was changed.

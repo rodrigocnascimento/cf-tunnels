@@ -327,6 +327,21 @@ retain a private recovery record that blocks subsequent mutation until recovery.
 Do not change a working command link merely because its target is under a
 release directory. Never restart services implicitly as part of CLI update.
 
+The internal publication API accepts a private candidate ownership record and
+private content-addressed payload directory. It stages old/new file images and a
+revision-1 intent manifest under the install state directory, then flushes them
+with GNU `sync -f` before changing live paths. Each destination uses a private
+scratch directory on its own filesystem and an atomic rename; the set of files
+is a recoverable logical transaction, not one atomic filesystem operation.
+Ownership is published last. A durable commit marker distinguishes rollback from
+finishing a confirmed publication. Recovery validates the complete manifest,
+authority records and hashes before writes, preserves unexpected live edits, and
+can itself be interrupted and retried. Normal mutations remain blocked while
+intent exists. Publisher calls acquire the shared lock; internal callbacks reject
+unlocked use. Manifest cleanup never follows symlinks or removes unknown entries.
+This boundary neither changes unit state nor reloads systemd; its operational
+consumers still need readiness checks and explicit reload handling.
+
 Install cloudflared into the owned user location. A readable global executable
 may be copied into an owned staged file without modifying its source. With
 `--skip-cloudflared`, validate the explicitly available user executable and
@@ -449,7 +464,7 @@ Initial audit, foundation and isolated verification are recorded in
 - [ ] **ROOT-008:** Implement the user-manager wrapper with argument arrays and bounded queries; ensure every normal systemctl operation includes `--user`.
 - [x] **ROOT-009:** Validate current-user runtime/session context; report missing/foreign bus/runtime safely without manufacturing directories, sessions or bus credentials.
 - [ ] **ROOT-010:** Implement exact owned-unit enumeration and install-record validation; classify missing, unmanaged, conflicting and corrupt resources separately. Structural validation and recorded-unit enumeration exist in `lib/service-install.sh`; effective unit/drop-in ownership and operational integration remain pending.
-- [ ] **ROOT-011:** Add per-user locking and recoverable publication records shared by installer, updater, uninstaller and migration; test contention and interrupted recovery. Nonblocking private `flock` and pending-transaction guards are implemented and tested; publication, interrupted recovery and consumer integration remain pending.
+- [ ] **ROOT-011:** Add per-user locking and recoverable publication records shared by installer, updater, uninstaller and migration; test contention and interrupted recovery. The internal boundary now provides nonblocking private `flock`, publication and interrupted recovery in `lib/service-transaction.sh`; installer/updater/uninstaller/migration integration and remaining publication failure points still need verification.
 - [ ] **ROOT-012:** Implement common readiness checks with safe reason codes; service/bus failure must block mutation rather than fall back to the system manager.
 
 ### Phase C — User template, launcher and boot behavior
@@ -466,7 +481,7 @@ Initial audit, foundation and isolated verification are recorded in
 
 - [ ] **ROOT-020:** Move source-installer binary/link/template writes into the section 3.2 user paths; remove all privileged-write branches and reject root before staging.
 - [ ] **ROOT-021:** Make bootstrap release selection and source installation share the active-pointer/ownership model; retain runtime/version/architecture/hash verification and archive protections.
-- [ ] **ROOT-022:** Publish pointer, template, links and ownership state transactionally; inject failure at every step and verify the previous installation remains recoverable.
+- [ ] **ROOT-022:** Publish pointer, template, links and ownership state transactionally; inject failure at every step and verify the previous installation remains recoverable. Internal publication tests cover every live-artifact rename, pre-intent failure, SIGKILL, committed cleanup and interrupted rollback; actual installer integration and remaining staging/durability/cleanup failure points are pending.
 - [ ] **ROOT-023:** Install/copy cloudflared safely into the user location; preserve global originals, reject partial downloads and validate the staged executable before publication.
 - [ ] **ROOT-024:** Redefine and test --skip-cloudflared, --skip-symlink, --force and source/release reinstall semantics; track managed versus borrowed dependency ownership.
 - [ ] **ROOT-025:** Detect a legacy global cftunnel/template/service without overwriting it; route the operator to explicit migration and prevent duplicate connectors.

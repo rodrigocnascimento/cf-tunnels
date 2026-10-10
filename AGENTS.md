@@ -127,6 +127,14 @@ The `install.sh` template includes these directives (do not remove):
 - `MemoryMax=256M`, `LimitNOFILE=65536`
 - `Restart=on-failure` with `StartLimitIntervalSec=30` / `StartLimitBurst=5`
 
+## User-systemd work in progress
+
+- `lib/service-install.sh` and `lib/service-transaction.sh` are internal CFTUNNEL-020 foundations; the existing installer/CLI still use the legacy backend until launcher/readiness and operational integration are complete.
+- Publication and recovery must use `service_install_publish` / `service_install_recover`, which acquire the shared user lock. Never call locked callbacks from an operational command directly.
+- `flock`, Linux `/proc` and GNU `sync -f` are required by this boundary. Do not replace durable backups/intent with a trap-only rollback or silently bypass a pending transaction.
+- Preserve private recovery state on corruption, damaged backups or external edits; never widen artifact paths or use wildcard service deletion to make recovery succeed.
+- New transaction regressions live in `tests/test_service_transaction.sh` and run with the normal shell suite. They use private temporary homes and injected process failures, never live systemd services or Cloudflare.
+
 ## When Modifying Scripts
 
 1. Keep `set -euo pipefail` at the top.

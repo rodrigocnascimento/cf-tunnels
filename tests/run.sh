@@ -89,6 +89,7 @@ TEST_FILES=(
 	"$SCRIPT_DIR/test_list.sh"
 	"$SCRIPT_DIR/test_contracts.sh"
 	"$SCRIPT_DIR/test_service.sh"
+	"$SCRIPT_DIR/test_service_transaction.sh"
 	"$SCRIPT_DIR/test_add_remote_failures.sh"
 	"$SCRIPT_DIR/test_parser.sh"
 	"$SCRIPT_DIR/test_version.sh"
@@ -106,7 +107,7 @@ echo
 echo "Phase 1: Smoke Tests"
 echo "────────────────────"
 
-for script in run.sh install.sh install-cftunnel.sh uninstall.sh lib/*.sh packages/tui/scripts/build-runtime.sh tests/test_service.sh tests/user-systemd/*.sh; do
+for script in run.sh install.sh install-cftunnel.sh uninstall.sh lib/*.sh packages/tui/scripts/build-runtime.sh tests/test_service.sh tests/test_service_transaction.sh tests/user-systemd/*.sh; do
 	if bash -n "$PROJECT_DIR/$script"; then
 		_pass "syntax: $script"
 	else
@@ -145,7 +146,7 @@ echo
 echo "Phase 3: Integration Tests"
 echo "──────────────────────────"
 
-for file in test_zones.sh test_zone_credentials.sh test_list.sh test_contracts.sh test_service.sh test_add_remote_failures.sh test_yaml.sh; do
+for file in test_zones.sh test_zone_credentials.sh test_list.sh test_contracts.sh test_service.sh test_service_transaction.sh test_add_remote_failures.sh test_yaml.sh; do
 	file_path="$SCRIPT_DIR/$file"
 	echo "  → $file"
 	for func in $(grep -oE '^test_[a-zA-Z0-9_]+' "$file_path"); do

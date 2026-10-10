@@ -148,7 +148,10 @@ service_install_with_lock() (
 	service_install_private_file "$lock" || exit 1
 	[[ "$(stat -c '%h' -- "$lock")" == 1 && "$(stat -Lc '%d:%i' -- "/proc/$BASHPID/fd/$fd")" == "$(stat -c '%d:%i' -- "$lock")" ]] || { service_error unsafe_lock; exit 1; }
 	flock --exclusive --nonblock "$fd" || { service_error installation_busy; exit 1; }
-	# A future recoverer must resolve this durable state before normal mutation.
-	[[ ! -e "$directory/transaction" && ! -L "$directory/transaction" ]] || { service_error recovery_required; exit 1; }
+	# Only the fixed recovery callback may enter while durable state exists.
+	if [[ "${1:-}" != service_install_recover_locked || "$#" != 1 ]]; then
+		[[ ! -e "$directory/transaction" && ! -L "$directory/transaction" ]] || { service_error recovery_required; exit 1; }
+	fi
+	CFTUNNEL_INSTALL_LOCK_PID="$BASHPID"
 	"$@"
 )
