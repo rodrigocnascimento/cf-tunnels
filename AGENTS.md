@@ -15,6 +15,10 @@ Bash CLI for managing Cloudflare Tunnels with per-tunnel systemd services and a 
 
 ## Project Type
 
+- **Proposed next architecture:** `spec/tdd-user-systemd-zero-sudo-CFTUNNEL-020.md`
+  tracks the per-user installation/systemd migration and its implementation
+  checklist. It is not implemented; the current architecture below still applies.
+
 The hardened management core is Bash. The operational TUI lives in
 `packages/tui/` and uses Ink + React/TypeScript on Bun; it is a separate
 subprocess client of cftunnel's JSON contracts. Explicitly confirmed changes
