@@ -15,9 +15,11 @@ Bash CLI for managing Cloudflare Tunnels with per-tunnel systemd services and a 
 
 ## Project Type
 
-- **Proposed next architecture:** `spec/tdd-user-systemd-zero-sudo-CFTUNNEL-020.md`
+- **Architecture migration in progress:** `spec/tdd-user-systemd-zero-sudo-CFTUNNEL-020.md`
   tracks the per-user installation/systemd migration and its implementation
-  checklist. It is not implemented; the current architecture below still applies.
+  checklist. Initial audit/probe evidence is in
+  `spec/evidence-user-systemd-CFTUNNEL-020.md`. The operational backend has not
+  switched; the current architecture below still applies.
 
 The hardened management core is Bash. The operational TUI lives in
 `packages/tui/` and uses Ink + React/TypeScript on Bun; it is a separate
@@ -41,6 +43,8 @@ invoke systemd directly. Core verification is manual +
 - Syntax check: `bash -n run.sh`
 - Test suite: `cd tests && ./run.sh` (functions, zones, credential transactions and binding, safe removal, fail-closed remote discovery, local listing, parser, version reporting, YAML, logging, and installer regressions)
 - Test suite with full output: `cd tests && ./run.sh --verbose`
+- The user-service socket fixtures in `tests/test_service.sh` require Python 3
+  for verification only; Python is not a shipped runtime dependency.
 - Makefile phases: `make smoke`, `make unit`, `make integration`, `make cli`, `make all`
 - Validate by running `cftunnel list` or creating a test tunnel with `cftunnel add`.
 - If modifying scripts, always run `bash -n <file>` before executing.

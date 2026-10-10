@@ -1,0 +1,14 @@
+ARG BASE=docker.io/library/debian:bookworm-slim
+FROM ${BASE}
+
+# Root is used only to provision this disposable fixture. The engineering
+# probe and the product will run as UID 1200, with no elevation tool installed.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bash ca-certificates dbus dbus-user-session jq libpam-systemd polkitd python3 systemd systemd-sysv util-linux \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1200 --shell /bin/bash probe \
+    && mkdir -p /var/log/journal \
+    && systemd-tmpfiles --create --prefix /var/log/journal
+
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

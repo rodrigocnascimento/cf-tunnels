@@ -1,0 +1,150 @@
+# CFTUNNEL-020 — Audit and initial implementation evidence
+
+Date: 2026-10-10. Baseline: `f3945c2`, application 0.18.1.
+This is an engineering record, not installation or migration instructions.
+The installed/operational backend has not been switched. No production tunnel,
+credential, DNS record, host unit, global binary or host lingering was modified.
+
+## Audit inventory — ROOT-001
+
+The audit covered tracked shell/Zsh entry points, every `lib/` module, runtime
+TypeScript subprocesses/types/UI, package/build manifests, CI/release workflows,
+generated unit bodies, release archive assembly, and current test fixtures.
+Ignored compiled runtime behavior must be rebuilt from the audited source when
+the contract changes; it is not a separate source of permission to escalate.
+
+| Surface | Privilege or scope dependency | Implementation tasks |
+|---|---|---|
+| `run.sh` startup | RUN_USER selects the login home; root template hardcoded; current privilege command dispatch bypasses zone loading | ROOT-006, 020, 038–041 |
+| `lib/tunnel.sh` plans | Both plans declare sudo_required=true; existing identity uses the canonical domain, not its slug | ROOT-007, 041–043 |
+| `lib/tunnel.sh` hostname removal | sudo authentication precedes replace/restart; restart rollback suppresses its own failure | ROOT-032 |
+| `lib/tunnel.sh` add | sudo cache check before remote create; global enable/restart/reload/active/status; output recommends sudo journalctl | ROOT-030–031, 037–038 |
+| `lib/tunnel.sh` remove/start/stop/logs | Authentication plus system-manager lifecycle/journal; failed disable/stop is suppressed; removal can continue after unsuccessful service stop | ROOT-033–034, 037 |
+| `lib/contracts.sh` | System is-active/is-failed/is-enabled can confuse failed manager connection with inactivity; privilege.check invokes sudo -n -v | ROOT-035, 039–041 |
+| `lib/health.sh` | Constructs unit names separately and uses those system-manager helpers | ROOT-007, 035–036 |
+| `install.sh` | Global dependency installation, duplicated root/non-root unit generation with embedded shell, global CLI replacement, sudo tee/install/rm/ln/reload; SUDO_USER affects template identity | ROOT-013–028 |
+| `install-cftunnel.sh` | Own release tree but fixed HOME layout and global CLI link; automatically adds force when old global link targets its release tree | ROOT-020–026 |
+| `lib/cloudflared.sh` updater | Updates /usr/local/bin via sudo mv/chmod; temporary download is not an owned atomic same-filesystem transaction; dependency discovery depends on interactive PATH | ROOT-023–028 |
+| `uninstall.sh` | Global files and cloudflared@* wildcard stops; ignored stop failures; global cloudflared removal paths | ROOT-047–050 |
+| `cf-ssh-diagnose.zsh` | SUDO variable indirectly prefixes sshd/systemctl/journalctl; assumes standalone cloudflared.service; full process/config diagnostic output can expose sensitive arguments | ROOT-051–053 |
+| TUI source and bundled runtime | Two literal true privilege types; UI sudo guidance; Bun.spawn delegates plans/read queries and confirmed mutations to the CLI, without directly controlling systemd | ROOT-042–046 |
+| Activity logger | Existing per-user XDG state/redaction; CLI exit trap starts the logger subprocess. No independent elevation or systemd owner | ROOT-045–046, 068, 074 |
+| `lib/common.sh`, `dns.sh`, `zone.sh`, `tui-runtime.sh` | No independent elevation/backend. Preserve validators, binding/recovery, DNS fallback, version and runtime verification while changing consumers | ROOT-006–007, 014, 021, 030, 065, 070 |
+| `packages/tui/scripts/build-runtime.sh`, package manifest | Build-time Bun; compiled CLI/log/TUI runtime and manifest must match the application version/target/hash | ROOT-046, 081–082, 088 |
+| CI/release workflows | Shell/TUI validation and archive manifests; adding libexec needs explicit packaging; new modules under lib are included by the existing directory packaging | ROOT-081–082 |
+| Existing tests and release smoke | System-scoped mocks; smoke image installs sudo and a NOPASSWD rule, then uses sudo to enter the fixture user and manage services | ROOT-065–083 |
+| README, Wiki, CHANGELOG, AGENTS, earlier specs | Global paths/sudo rules must change alongside operational behavior; preserve historical engineering records with explicit precedence | ROOT-084–089 |
+
+Discovery used both literal searches (`sudo`, `SUDO`, global paths, manager/journal
+commands) and inspection of wrappers, interpolated shell commands, generated
+templates, subprocess argument arrays and package contents. A literal-string
+audit alone would miss the SSH wrapper, packaged UI and generated launcher.
+
+Two compatibility findings are preserved by the foundation:
+
+- Real identities retain dots in canonical domains. The old "zone-slug" wording
+  is inaccurate for generated unit identities and must not drive renaming.
+- The existing template can use a flat `<zone>_<name>.yml` when the zoned config
+  is absent. Lookup preserves that fallback and zoned-file precedence; an
+  unsafe existing primary file blocks lookup. Inventory stays route-centric
+  and does not start listing root YAML.
+
+## Shared foundation — ROOT-006–009, 035, 068–071
+
+`lib/service.sh` is deliberately not sourced by operational `run.sh` yet.
+It is ready for the subsequent installer/launcher/ownership integration:
+
+- Passive loading: no path discovery, manager call, authentication or write.
+- Effective UID/login-home and absolute XDG resolution. Reject cross-user
+  selection, unsafe ownership, writable ancestors, control characters, traversal
+  and symlinks in base/derived service directories. Clear stale context on error.
+- Explicit zone/name identity and local config mapping, including legacy flat
+  files. Existing configs require own ownership, mode 600 and safe parents.
+- Current-user runtime ownership/mode, real socket and inherited address checks.
+  No creation of runtime directories or borrowing a foreign/TCP/fallback bus.
+- Bounded systemctl --user queries with no password agent and a kill deadline.
+  Invalid units are rejected before runtime/subprocess access.
+- Snapshots preserve manager provenance, activity, boot policy and absence.
+  Unreachable/timed-out manager is unavailable; malformed output is unknown.
+  Neither becomes an inactive/disabled/not-found result.
+
+ROOT-009's shared runtime validation is implemented and covered. ROOT-006–008
+remain incomplete until all operational consumers use the new boundary and
+mutation ownership checks are implemented. No zero-sudo runtime claim is made.
+
+## Isolated hardening evidence — ROOT-003–005
+
+Reproduction harness: `tests/user-systemd/run.sh`; fixture provisioning:
+`tests/user-systemd/Containerfile`; behavior checks: `probe.sh` and
+`verify-sandbox.py`. Provisioning runs as container root; probes run as UID 1200.
+No sudo, doas, pkexec, run0, Bun or Node is installed in these new fixtures.
+Only test scripts, the shared service module and a copied public cloudflared executable are mounted; no
+host home, Cloudflare credentials or production configs are mounted.
+
+Commands executed:
+
+```sh
+bash tests/user-systemd/run.sh debian12 --cloudflared /usr/local/bin/cloudflared
+bash tests/user-systemd/run.sh ubuntu2404 --cloudflared /usr/local/bin/cloudflared --prepare-linger
+```
+
+| Observed environment | Debian fixture | Ubuntu fixture |
+|---|---|---|
+| Distribution | Debian 12 | Ubuntu 24.04.5 LTS |
+| systemd | 252.39-1~deb12u2 | 255.4-1ubuntu8.17 |
+| Shared host kernel / architecture | 6.12.86+deb13-amd64 / x64 | Same |
+| cloudflared | 2026.9.3 | Same copied binary |
+| Ordinary-user own lingering request | Passed with explicit UID and no password | Blocked by fixture policy-daemon startup; preparation done explicitly by fixture administrator |
+| Actual shared service boundary | Own runtime/bus validated; missing cloudflared user unit classified as not-found | Passed |
+| NoNewPrivileges | Effective NoNewPrivs=1 | Passed |
+| PrivateTmp + PrivateUsers | Marker invisible outside unit | Passed |
+| Address families | AF_INET/AF_INET6 allowed without connecting; AF_UNIX denied | Passed |
+| Realtime | Unit retains restriction; ordinary process SCHED_FIFO request denied | Passed |
+| File descriptor limit | Effective soft/hard 65536 | Passed |
+| MemoryMax | cgroup memory.max=268435456 and allocation terminated as oom-kill | Passed |
+| Journal | Exact own-unit marker readable | Passed |
+| Restart/start-limit properties | on-failure, interval 30s, burst 5 retained | Passed; recovery timing not yet tested |
+| Real cloudflared under required sandbox | Version reporting and local ingress validation passed | Passed |
+
+Memory allocation verification sets MemorySwapMax=0 and Restart=no only on its
+short-lived test unit; this makes the memory limit observable without retrying
+OOMs. These are fixture overrides, not additions to the installed template.
+No remote tunnel/account/DNS command ran. Temporary exact units are stopped and
+cleared on exit; the harness stops/removes its own disposable container.
+
+Prerequisite failures observed and resolved only in disposable fixtures:
+
+1. Old release-smoke image lacked libpam-systemd, so the user manager could not
+   initialize a valid runtime environment. The new image includes it.
+2. A private user-manager socket can let ordinary systemctl queries work while
+   the user session bus is absent. Waiting/streaming operations then fail. The
+   new fixture includes dbus-user-session; runtime validation requires its bus.
+3. loginctl without an explicit UID selected session ownership and failed in a
+   podman-exec context. The specification now requires the verified numeric UID.
+4. Ubuntu's policy service requested CAP_SYS_ADMIN and exited 217/USER under the
+   rootless container's capability boundary. No capability or product protection
+   was weakened. Its self-linger failure remains recorded; the successful Ubuntu
+   sandbox run explicitly pre-enabled lingering through fixture administration.
+
+These containers share the Debian 13 host kernel. They do not prove native
+Ubuntu kernel/AppArmor support, ARM64 behavior, boot-before-login, encrypted-home
+availability, last logout, network recovery, live connector health, migration or
+production rollout. ROOT-003–005 are partial evidence, not completed release
+gates or a published support guarantee. VM/native checks remain mandatory.
+
+## Verification and next dependency
+
+The new shell tests cover passive loading, safe/XDG paths, canonical identities,
+legacy precedence and unsafe fallbacks, runtime/socket/address validation,
+query scope/deadlines, and missing/failed/masked/runtime-enabled/unavailable states.
+They are registered in the normal suite and the Makefile syntax phase.
+The full shell suite passed **173 checks, 0 failures**, including **31 new
+service tests**. Shell syntax and the Python probe's syntax were validated;
+both isolated hardening runs passed with the limitations recorded above.
+Unix socket/ownership tests need a normal test environment; the Codex sandbox
+blocks socket creation and remaps root-owned ancestors to an unmapped UID.
+
+Next: installation ownership/transaction records, the shared mutation boundary,
+and the actual user template/launcher. Operational switches, contract/TUI/Wiki
+changes and legacy cutover follow those dependencies. Keep the existing backend
+until those pieces are coherent; this foundation does not alter live services.

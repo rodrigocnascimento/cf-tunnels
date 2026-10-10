@@ -1,7 +1,7 @@
 # Technical Design Document — CFTUNNEL-020
 
 > **Title:** Per-User Installation and systemd Services Without Privilege Escalation
-> **Status:** Proposed implementation specification; implementation not started
+> **Status:** Implementation started; operational backend not yet switched
 > **Date:** 2026-10-10
 > **Baseline:** main `f3945c2`, application 0.18.1
 > **Working branch:** `codex/remove-sudo`
@@ -146,11 +146,16 @@ bounded, documented, and tested rather than removing the limits.
 ### 3.4 Lingering and capability checks
 
 Installation/setup checks `Linger` for the actual UID. If disabled, it may attempt
-own-user enablement with `loginctl --no-ask-password enable-linger` and verify the
+own-user enablement with `loginctl --no-ask-password enable-linger "$UID"` and verify the
 result. This action is part of explicit setup, never list/status/health/plans or
 a hidden TUI preflight. If policy denies it, stop with an actionable prerequisite
 result and preserve the working installation. No interactive agent or elevated
 fallback is invoked. Ordinary updates do not repeat setup when already ready.
+Pass the verified numeric UID explicitly: without an argument, loginctl selects
+the calling session's owner, which may be unavailable in a non-login execution
+context even when the user manager is reachable.
+Bound logind/policy queries and setup requests; a timeout is an unmet/unknown
+prerequisite, never permission to continue or launch an authentication agent.
 
 Lingering starts the user manager at boot and retains it after logout;
 enabling each unit determines which services start. These are separate checks.
@@ -418,7 +423,7 @@ An unreadable system manager or unknown connector state blocks cutover.
 
 ## 6. Implementation tasks
 
-All tasks are pending. A task is complete only when its implementation, relevant
+Unchecked tasks remain pending. A task is complete only when its implementation, relevant
 tests, and required documentation are present. Keep task IDs in commit/PR notes
 so evidence can be traced. Implement the shared paths/service boundary before
 dependent command changes; add regression coverage alongside each change.
@@ -426,10 +431,12 @@ ROOT-003–005 gate supported-host decisions. ROOT-064 requires the isolated
 acceptance evidence in ROOT-065–083, even though its implementation belongs to
 phase H. Wiki drafts can proceed in parallel; their final descriptions depend
 on verified behavior. ROOT-089 precedes publication; ROOT-090 follows it.
+Initial audit, foundation and isolated verification are recorded in
+[`evidence-user-systemd-CFTUNNEL-020.md`](evidence-user-systemd-CFTUNNEL-020.md).
 
 ### Phase A — Architecture and supported-host evidence
 
-- [ ] **ROOT-001:** Audit every executable, generated unit, indirect command and package manifest; record all privileged writes, service calls and sudo assumptions against section 2.
+- [x] **ROOT-001:** Audit every executable, generated unit, indirect command and package manifest; record all privileged writes, service calls and sudo assumptions against section 2.
 - [ ] **ROOT-002:** Confirm the path, ownership, transaction, backend and schema decisions in this specification; resolve discrepancies before implementing dependent commands.
 - [ ] **ROOT-003:** Reproduce required hardening on Debian 12 and Ubuntu 24.04 user managers; record kernel/systemd versions, namespace restrictions, cgroup delegation, effective limits, own journal access and boot-path availability.
 - [ ] **ROOT-004:** Validate an unprivileged probe/launcher with real cloudflared; document required user-namespace settings and failure behavior without weakening existing directives.
@@ -440,7 +447,7 @@ on verified behavior. ROOT-089 precedes publication; ROOT-090 follows it.
 - [ ] **ROOT-006:** Add shared effective-UID/home and XDG path resolution; reject root mutations, cross-user RUN_USER, relative XDG paths and unsafe writable targets.
 - [ ] **ROOT-007:** Centralize canonical zone/name-to-unit/config mapping, including supported unzoned configs; keep existing identity spelling and route-listing scope.
 - [ ] **ROOT-008:** Implement the user-manager wrapper with argument arrays and bounded queries; ensure every normal systemctl operation includes `--user`.
-- [ ] **ROOT-009:** Validate current-user runtime/session context; report missing/foreign bus/runtime safely without manufacturing directories, sessions or bus credentials.
+- [x] **ROOT-009:** Validate current-user runtime/session context; report missing/foreign bus/runtime safely without manufacturing directories, sessions or bus credentials.
 - [ ] **ROOT-010:** Implement exact owned-unit enumeration and install-record validation; classify missing, unmanaged, conflicting and corrupt resources separately.
 - [ ] **ROOT-011:** Add per-user locking and recoverable publication records shared by installer, updater, uninstaller and migration; test contention and interrupted recovery.
 - [ ] **ROOT-012:** Implement common readiness checks with safe reason codes; service/bus failure must block mutation rather than fall back to the system manager.
