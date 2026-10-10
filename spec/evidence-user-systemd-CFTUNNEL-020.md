@@ -148,3 +148,41 @@ Next: installation ownership/transaction records, the shared mutation boundary,
 and the actual user template/launcher. Operational switches, contract/TUI/Wiki
 changes and legacy cutover follow those dependencies. Keep the existing backend
 until those pieces are coherent; this foundation does not alter live services.
+
+## Installation ownership and lock foundation
+
+`lib/service-install.sh` is a passive internal module, not yet connected to the
+operational installer or CLI. Revision 1 ownership records contain the numeric
+UID, source/release target, application/runtime versions, template, dependency
+path and managed/borrowed ownership, artifact hashes or exact controlled link
+values, and exact user-manager unit/config pairs. Unknown fields, multiple JSON
+documents, duplicate artifacts/units, noncanonical identities, mismatched zone
+configs, global publication paths, public records, hard links and symlink records
+fail closed. Records are private mode 600. Borrowed system binaries can be
+referenced read-only; their paths never enter the publisher's allowlist.
+
+Artifact inspection distinguishes missing, owned and conflicting files; absence
+of an ownership record is a separate `missing_record` failure. File changes,
+group/other write permission, foreign ownership and unexpected symlinks prevent
+an artifact from being classified as owned. Enumeration reads exact recorded
+units, with no wildcard service discovery and no service or credential effects.
+This is structural authority validation, not proof of a usable installation:
+manifest verification, effective unit/drop-in ownership, readiness and inventory
+reconciliation still need integration before destructive operations are enabled.
+
+The shared mutation wrapper uses nonblocking `flock`, a private install directory
+and mode-600 single-link lock file. It verifies the opened descriptor's inode,
+releases locks on callback failure/exit, rejects concurrent mutation, and blocks
+normal callbacks when a pending transaction exists. `flock` and Linux `/proc`
+are explicit dependencies of this boundary. Recovery/publication is not yet
+implemented: ROOT-010 and ROOT-011 remain unchecked until complete integration,
+interruption recovery and failure injection are verified. No installer, updater,
+uninstaller or migration has been switched to this wrapper yet.
+
+Verification for this increment: **189 shell checks passed, 0 failures**,
+including 15 additional ownership/locking regressions and syntax validation of
+the new module. Concurrent callbacks, lock release after failure, pending
+recovery guards, borrowed system dependency boundaries, duplicate inventories,
+multiple JSON documents, cross-zone configs, global artifact rejection, private
+record permissions, symlink rejection and externally changed artifacts are
+covered. Production services and installed files were not modified.

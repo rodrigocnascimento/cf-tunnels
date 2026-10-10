@@ -448,8 +448,8 @@ Initial audit, foundation and isolated verification are recorded in
 - [ ] **ROOT-007:** Centralize canonical zone/name-to-unit/config mapping, including supported unzoned configs; keep existing identity spelling and route-listing scope.
 - [ ] **ROOT-008:** Implement the user-manager wrapper with argument arrays and bounded queries; ensure every normal systemctl operation includes `--user`.
 - [x] **ROOT-009:** Validate current-user runtime/session context; report missing/foreign bus/runtime safely without manufacturing directories, sessions or bus credentials.
-- [ ] **ROOT-010:** Implement exact owned-unit enumeration and install-record validation; classify missing, unmanaged, conflicting and corrupt resources separately.
-- [ ] **ROOT-011:** Add per-user locking and recoverable publication records shared by installer, updater, uninstaller and migration; test contention and interrupted recovery.
+- [ ] **ROOT-010:** Implement exact owned-unit enumeration and install-record validation; classify missing, unmanaged, conflicting and corrupt resources separately. Structural validation and recorded-unit enumeration exist in `lib/service-install.sh`; effective unit/drop-in ownership and operational integration remain pending.
+- [ ] **ROOT-011:** Add per-user locking and recoverable publication records shared by installer, updater, uninstaller and migration; test contention and interrupted recovery. Nonblocking private `flock` and pending-transaction guards are implemented and tested; publication, interrupted recovery and consumer integration remain pending.
 - [ ] **ROOT-012:** Implement common readiness checks with safe reason codes; service/bus failure must block mutation rather than fall back to the system manager.
 
 ### Phase C — User template, launcher and boot behavior

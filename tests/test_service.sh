@@ -306,3 +306,157 @@ test_service_snapshot_distinguishes_missing_unit_and_invalid_response() {
 	assert_eq unknown "$(jq -r .status <<< "$output")"
 	assert_eq invalid_manager_response "$(jq -r .reason <<< "$output")"
 }
+
+source "$PROJECT_DIR/lib/service-install.sh"
+
+service_install_fixture() {
+	service_test_context
+	mkdir -p "$CFTUNNEL_SERVICE_STATE_DIR/install" "$HOME/checkout"
+	chmod 700 "$CFTUNNEL_SERVICE_STATE_DIR/install"
+	local record
+	record="$(service_install_record_path)"
+	jq -n --argjson uid "$EUID" --arg target "$HOME/checkout" --arg template "$CFTUNNEL_SERVICE_TEMPLATE" --arg current "$CFTUNNEL_SERVICE_CURRENT" --arg dep "$HOME/.local/bin/cloudflared" --arg config "$HOME/.cloudflared/zones/example.com/web.yml" '
+	{schema_version:1,uid:$uid,install_kind:"source",active_target:$target,application_version:"0.18.1",runtime_version:"0.18.1",template:$template,dependency:{path:$dep,ownership:"borrowed"},artifacts:[{path:$current,kind:"symlink",value:$target}],units:[{manager:"user",unit:"cloudflared@example.com_web.service",config:$config}]}' > "$record"
+	chmod 600 "$record"
+}
+
+test_service_install_record_exact_inventory() {
+	service_install_fixture
+	assert_eq 'cloudflared@example.com_web.service' "$(service_install_owned_units)"
+	assert_dir_not_exists "$HOME/.cloudflared"
+}
+
+test_service_install_record_rejects_unknown_account_fields() {
+	service_install_fixture
+	local record; record="$(service_install_record_path)"
+	local data; data="$(jq '. + {token:"forbidden"}' "$record")"
+	printf '%s\n' "$data" > "$record"
+	if service_install_owned_units >/dev/null 2>&1; then exit 1; fi
+}
+
+test_service_install_record_rejects_duplicate_units() {
+	service_install_fixture
+	local record; record="$(service_install_record_path)"
+	local data; data="$(jq '.units += .units' "$record")"
+	printf '%s\n' "$data" > "$record"
+	if service_install_owned_units >/dev/null 2>&1; then exit 1; fi
+}
+
+test_service_install_record_rejects_cross_zone_config() {
+	service_install_fixture
+	local record; record="$(service_install_record_path)"
+	local data; data="$(jq '.units[0].config |= sub("example.com";"other.com")' "$record")"
+	printf '%s\n' "$data" > "$record"
+	if service_install_owned_units >/dev/null 2>&1; then exit 1; fi
+}
+
+test_service_install_record_rejects_global_artifact() {
+	service_install_fixture
+	local record; record="$(service_install_record_path)"
+	local data; data="$(jq '.artifacts[0].path="/etc/systemd/system/cloudflared@.service"' "$record")"
+	printf '%s\n' "$data" > "$record"
+	if service_install_owned_units >/dev/null 2>&1; then exit 1; fi
+}
+
+test_service_install_record_rejects_public_mode_and_symlink() {
+	service_install_fixture
+	local record; record="$(service_install_record_path)"
+	chmod 644 "$record"
+	if service_install_owned_units >/dev/null 2>&1; then exit 1; fi
+	chmod 600 "$record"
+	mv "$record" "$record.saved"
+	ln -s "$record.saved" "$record"
+	if service_install_owned_units >/dev/null 2>&1; then exit 1; fi
+}
+
+test_service_install_record_missing_does_not_create_state() {
+	service_test_context
+	if service_install_owned_units >/dev/null 2>&1; then exit 1; fi
+	assert_dir_not_exists "$CFTUNNEL_SERVICE_STATE_DIR"
+}
+
+test_service_install_artifact_detects_external_edit_and_symlink() {
+	service_test_context
+	local path="$CFTUNNEL_SERVICE_TEMPLATE" hash
+	mkdir -p "${path%/*}"
+	printf 'template\n' > "$path"
+	hash="$(sha256sum "$path")"; hash="${hash%% *}"
+	assert_eq owned "$(service_install_artifact_state "$path" file "$hash")"
+	printf 'changed\n' > "$path"
+	assert_eq conflicting "$(service_install_artifact_state "$path" file "$hash")"
+	mv "$path" "$path.saved"
+	ln -s "$path.saved" "$path"
+	assert_eq conflicting "$(service_install_artifact_state "$path" file "$hash")"
+}
+
+test_service_install_artifact_missing_and_pointer_drift() {
+	service_test_context
+	local path="$CFTUNNEL_SERVICE_CURRENT"
+	assert_eq missing "$(service_install_artifact_state "$path" symlink "$HOME/checkout")"
+	mkdir -p "${path%/*}"
+	ln -s "$HOME/checkout" "$path"
+	assert_eq owned "$(service_install_artifact_state "$path" symlink "$HOME/checkout")"
+	assert_eq conflicting "$(service_install_artifact_state "$path" symlink "$HOME/other")"
+}
+
+test_service_install_lock_rejects_pending_recovery() {
+	service_install_fixture
+	mkdir "$CFTUNNEL_SERVICE_STATE_DIR/install/transaction"
+	if service_install_with_lock touch "$HOME/unsafe-effect" >/dev/null 2>&1; then exit 1; fi
+	assert_file_not_exists "$HOME/unsafe-effect"
+}
+
+test_service_install_lock_releases_after_callback_failure() {
+	service_test_context
+	if service_install_with_lock false; then exit 1; fi
+	service_install_with_lock touch "$HOME/second"
+	assert_file_exists "$HOME/second"
+}
+
+test_service_install_lock_contention_is_fail_closed() {
+	service_test_context
+	local holder
+	service_install_hold() {
+		touch "$HOME/ready"
+		while [[ ! -e "$HOME/release" ]]; do sleep 0.05; done
+	}
+	service_install_with_lock service_install_hold &
+	holder=$!
+	local i
+	for i in {1..100}; do [[ ! -e "$HOME/ready" ]] || break; sleep 0.05; done
+	if [[ ! -e "$HOME/ready" ]]; then kill "$holder"; wait "$holder" || true; exit 1; fi
+	local failed=0
+	service_install_with_lock touch "$HOME/contending-effect" >/dev/null 2>&1 || failed=1
+	touch "$HOME/release"
+	wait "$holder"
+	assert_eq 1 "$failed"
+	assert_file_not_exists "$HOME/contending-effect"
+	service_install_with_lock touch "$HOME/after-release"
+	assert_file_exists "$HOME/after-release"
+}
+
+test_service_install_lock_rejects_symlink_without_touching_target() {
+	service_install_fixture
+	printf 'preserve\n' > "$HOME/target"
+	ln -s "$HOME/target" "$CFTUNNEL_SERVICE_STATE_DIR/install/lock"
+	if service_install_with_lock touch "$HOME/effect" >/dev/null 2>&1; then exit 1; fi
+	assert_eq preserve "$(cat "$HOME/target")"
+	assert_file_not_exists "$HOME/effect"
+}
+
+test_service_install_record_borrowed_system_binary_is_not_owned() {
+	service_install_fixture
+	local record data; record="$(service_install_record_path)"
+	data="$(jq '.dependency.path="/usr/bin/cloudflared"' "$record")"
+	printf '%s\n' "$data" > "$record"
+	service_install_record_validate "$record"
+	if service_install_artifact_allowed /usr/bin/cloudflared >/dev/null 2>&1; then exit 1; fi
+}
+
+test_service_install_record_rejects_multiple_json_documents() {
+	service_install_fixture
+	local record data; record="$(service_install_record_path)"
+	data="$(cat "$record")"
+	printf '%s\n%s\n' "$data" "$data" > "$record"
+	if service_install_owned_units >/dev/null 2>&1; then exit 1; fi
+}
