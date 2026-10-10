@@ -117,4 +117,6 @@ YAML
 	systemd-run --user --no-ask-password --wait --pipe --unit="$probe_ingress_unit" \
 		"${probe_hardening[@]}" "$probe_cloudflared" tunnel --config "$probe_dir/fixture.yml" ingress validate
 fi
+bash /opt/launcher-probe.sh
+
 printf 'isolated user-manager sandbox probe passed; connector lifecycle, VM boot/logout and ARM64 remain separate gates\n'

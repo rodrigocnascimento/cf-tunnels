@@ -27,7 +27,10 @@ service_safe_directory() {
 			[[ -d "$cursor" ]] || { service_error non_directory_path; return 1; }
 			owner="$(stat -c '%u' -- "$cursor")" || return 1
 			mode="$(stat -c '%a' -- "$cursor")" || return 1
-			[[ "$owner" == "$uid" || "$owner" == 0 ]] || { service_error foreign_path; return 1; }
+			if [[ "$owner" != "$uid" && "$owner" != 0 ]]; then
+				service_namespace_root_matches "$cursor" "$owner" "$mode" || { service_error foreign_path; return 1; }
+				owner=0
+			fi
 			[[ "$mode" =~ ^[0-7]{3,4}$ ]] || { service_error unsafe_path; return 1; }
 			# A root-owned sticky ancestor such as /tmp is permitted. The actual
 			# home/XDG root (or its closest existing ancestor) must be owned by UID.
@@ -114,6 +117,16 @@ service_config_for_instance() {
 	else
 		printf '%s/.cloudflared/%s.yml\n' "$CFTUNNEL_SERVICE_HOME" "$CFTUNNEL_INSTANCE_NAME"
 	fi
+}
+
+
+# Structural record validation permits the historical flat fallback explicitly.
+# Runtime lookup still prefers an existing zoned file and rejects unsafe primaries.
+service_config_path_allowed() {
+	local instance="$1" path="$2" canonical
+	canonical="$(service_config_for_instance "$instance")" || return 1
+	[[ "$path" == "$canonical" ]] && return 0
+	[[ "$instance" == *_* && "$path" == "$CFTUNNEL_SERVICE_HOME/.cloudflared/$instance.yml" ]] || { service_error invalid_config_path; return 1; }
 }
 
 service_existing_config_for_instance() {
@@ -209,4 +222,83 @@ service_unit_snapshot() {
 	jq -cn --arg unit "$unit" --arg status "$status" --arg load "$load" \
 		--arg active "$active" --arg sub "$sub" --arg boot "$boot" --arg pid "$pid" --arg reason "$reason" \
 		'{manager: "user", unit: $unit, status: $status, load_state: (if $load == "" then null else $load end), active_state: (if $active == "" then null else $active end), sub_state: (if $sub == "" then null else $sub end), boot_state: $boot, main_pid: (if $pid == "null" then null else ($pid | tonumber) end), reason: (if $reason == "" then null else $reason end)}'
+}
+
+# PrivateUsers in user managers maps only the service UID. Root ancestors then
+# have overflow ownership. Accept them ONLY in the exact self UID namespace and
+# against private root metadata captured/validated outside that namespace.
+service_self_uid_namespace() {
+	local inside outside count extra
+	local -a rows=()
+	mapfile -t rows < /proc/self/uid_map || return 1
+	[[ "${#rows[@]}" == 1 ]] || return 1
+	read -r inside outside count extra <<< "${rows[0]}"
+	[[ "$inside" == "$EUID" && "$outside" == "$EUID" && "$count" == 1 && -z "$extra" && "$EUID" != 0 ]]
+}
+
+service_root_paths_shape() {
+	jq -e '
+	 type == "array" and ([.[].path] | length == (unique | length)) and all(.[];
+	 (keys|sort) == (["path","mode","device","inode"]|sort) and
+	 (.path | type == "string" and startswith("/") and (test("[\u0000-\u001f\u007f]")|not) and (split("/") | all(.[]; . != "." and . != ".."))) and
+	 (.mode | type == "string" and test("^[0-7]{3,4}$")) and
+	 (.device | type == "string" and test("^[0-9]+$")) and
+	 (.inode | type == "string" and test("^[0-9]+$")))
+	' <<< "$1" >/dev/null 2>&1
+}
+
+service_namespace_root_matches() {
+	local path="$1" owner="$2" mode="$3" identity device inode overflow
+	[[ -n "${CFTUNNEL_NAMESPACE_ROOT_PATHS:-}" ]] && service_self_uid_namespace || return 1
+	overflow="$(cat /proc/sys/kernel/overflowuid)" || return 1
+	[[ "$owner" == "$overflow" ]] || return 1
+	identity="$(stat -c '%d:%i' -- "$path")" || return 1
+	device="${identity%%:*}"; inode="${identity#*:}"
+	jq -e --arg path "$path" --arg mode "$mode" --arg device "$device" --arg inode "$inode" \
+		'any(.[]; .path == $path and .mode == $mode and .device == $device and .inode == $inode)' \
+		<<< "$CFTUNNEL_NAMESPACE_ROOT_PATHS" >/dev/null 2>&1
+}
+
+service_root_paths_snapshot() {
+	local path component cursor owner mode metadata result='[]'
+	local -a parts=()
+	[[ "${CFTUNNEL_SERVICE_UID:-}" == "$EUID" && "$EUID" != 0 ]] || return 1
+	if service_self_uid_namespace; then service_error namespace_metadata_capture; return 1; fi
+	for path in "$@"; do
+		if [[ -f "$path" ]]; then
+			[[ ! -L "$path" ]] || return 1
+			service_safe_directory "${path%/*}" >/dev/null 2>&1 || service_safe_directory "${path%/*}" 0 >/dev/null || return 1
+		else
+			service_safe_directory "$path" >/dev/null || return 1
+		fi
+		IFS=/ read -r -a parts <<< "$path"
+		cursor=""
+		for component in "${parts[@]}"; do
+			[[ -n "$component" ]] || continue
+			cursor+="/$component"
+			[[ -e "$cursor" && ! -L "$cursor" ]] || continue
+			owner="$(stat -c '%u' -- "$cursor")" || return 1
+			[[ "$owner" == 0 ]] || continue
+			mode="$(stat -c '%a' -- "$cursor")" || return 1
+			metadata="$(stat -c '%d:%i' -- "$cursor")" || return 1
+			result="$(jq -c --arg path "$cursor" --arg mode "$mode" --arg device "${metadata%%:*}" --arg inode "${metadata#*:}" \
+				'. + [{path:$path,mode:$mode,device:$device,inode:$inode}] | unique_by(.path)' <<< "$result")" || return 1
+		done
+	done
+	printf '%s\n' "$result"
+}
+
+service_root_paths_validate() {
+	local data="$1" entry path owner mode identity
+	service_root_paths_shape "$data" || { service_error invalid_root_metadata; return 1; }
+	while IFS= read -r entry; do
+		path="$(jq -r .path <<< "$entry")" || return 1
+		[[ ( -d "$path" || -f "$path" ) && ! -L "$path" ]] || { service_error changed_root_metadata; return 1; }
+		owner="$(stat -c '%u' -- "$path")" || return 1
+		mode="$(stat -c '%a' -- "$path")" || return 1
+		identity="$(stat -c '%d:%i' -- "$path")" || return 1
+		[[ "$owner" == 0 ]] || service_namespace_root_matches "$path" "$owner" "$mode" || { service_error changed_root_metadata; return 1; }
+		jq -e --arg mode "$mode" --arg device "${identity%%:*}" --arg inode "${identity#*:}" \
+			'.mode == $mode and .device == $device and .inode == $inode' <<< "$entry" >/dev/null || { service_error changed_root_metadata; return 1; }
+	done < <(jq -c '.[]' <<< "$data")
 }

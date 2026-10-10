@@ -129,11 +129,15 @@ The `install.sh` template includes these directives (do not remove):
 
 ## User-systemd work in progress
 
-- `lib/service-install.sh` and `lib/service-transaction.sh` are internal CFTUNNEL-020 foundations; the existing installer/CLI still use the legacy backend until launcher/readiness and operational integration are complete.
+- `lib/service-install.sh`, `lib/service-transaction.sh` and `lib/service-launcher.sh` are internal CFTUNNEL-020 foundations; the existing installer/CLI still use the legacy backend until launcher/readiness and operational integration are complete.
 - Publication and recovery must use `service_install_publish` / `service_install_recover`, which acquire the shared user lock. Never call locked callbacks from an operational command directly.
 - `flock`, Linux `/proc` and GNU `sync -f` are required by this boundary. Do not replace durable backups/intent with a trap-only rollback or silently bypass a pending transaction.
 - Preserve private recovery state on corruption, damaged backups or external edits; never widen artifact paths or use wildcard service deletion to make recovery succeed.
 - New transaction regressions live in `tests/test_service_transaction.sh` and run with the normal shell suite. They use private temporary homes and injected process failures, never live systemd services or Cloudflare.
+
+- The packaged `libexec/run-tunnel.sh` starts only an exact recorded instance using its UUID JSON and recorded `CLOUDFLARED_BIN`. It must not load zone/default/account state, recover transactions or invoke systemd/Cloudflare management APIs.
+- Keep `PrivateUsers=true`. Its overflow-owned root paths require private outside-namespace `root_paths` metadata matching path, mode, device and inode in the exact self-UID namespace. Never globally accept overflow UID ownership or inherited namespace proof.
+- Launcher regressions live in `tests/test_service_launcher.sh`. `tests/user-systemd/run.sh` additionally exercises the actual generated template and packaged launcher in disposable Debian/Ubuntu managers with sample connectors and no network operations. Native boot/logout, real connector health and ARM64 remain separate gates.
 
 ## When Modifying Scripts
 

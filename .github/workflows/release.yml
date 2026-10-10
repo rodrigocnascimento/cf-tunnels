@@ -42,7 +42,7 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Verify shell CLI and TUI
         run: |
-          for script in run.sh install.sh uninstall.sh lib/*.sh packages/tui/scripts/*.sh; do bash -n "$script"; done
+          for script in run.sh install.sh uninstall.sh lib/*.sh libexec/*.sh packages/tui/scripts/*.sh; do bash -n "$script"; done
           ./tests/run.sh
           cd packages/tui
           bun run typecheck

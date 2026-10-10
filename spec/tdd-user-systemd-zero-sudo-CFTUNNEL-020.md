@@ -143,6 +143,33 @@ not leave a healthy configuration permanently start-limited. Preserve the
 existing restart/start-limit protections; any necessary retry addition must be
 bounded, documented, and tested rather than removing the limits.
 
+The internal template now invokes the packaged `libexec/run-tunnel.sh` via a
+stable `current` link, with `WorkingDirectory=%h`, a literal ExecStart argument
+prefix, escaped systemd strings and explicit XDG roots. Connector startup reads
+only its exact owned instance, YAML, UUID credential and dependency; it clears
+inherited authentication overrides and explicitly overrides alternate YAML
+authentication sources. Invalid startup configuration exits 78 without automatic
+retry; installation-lock contention exits 75 and remains retryable.
+
+`PrivateUsers=true` maps only the service UID on the tested user managers. Root
+ancestors consequently appear with the kernel overflow UID. Setup must capture
+root path/mode/device/inode metadata outside that namespace and publish it as
+`root_paths` in the private ownership record. Startup bootstraps that metadata
+only from its own mode-600 record in a mode-700 directory without symlink
+components. Overflow ownership is accepted only in the exact one-UID namespace
+and for matching recorded metadata; arbitrary foreign ownership remains rejected.
+The metadata includes root-owned borrowed executable files when applicable.
+Changed/remounted root paths require an explicit outside-namespace revalidation;
+no startup repair or relaxed ownership fallback is allowed. Foundation records
+without this field remain readable outside the namespace, but cannot start the
+hardened launcher. Paths hidden or replaced by PrivateTmp must fail readiness.
+
+`RestartSec=10` keeps automatic attempts below five starts per 30-second window,
+while retaining the existing start-limit interval and burst. Five successive
+sample connector crashes recovered in both isolated distribution fixtures and
+did not affect a second connector. This does not prove real connector network
+recovery, boot or logout survival; ROOT-019 remains open.
+
 ### 3.4 Lingering and capability checks
 
 Installation/setup checks `Linger` for the actual UID. If disabled, it may attempt
@@ -469,9 +496,9 @@ Initial audit, foundation and isolated verification are recorded in
 
 ### Phase C — User template, launcher and boot behavior
 
-- [ ] **ROOT-013:** Create the packaged launcher and user template with default.target, stable installation path and exact instance arguments; remove cross-user service identity settings.
-- [ ] **ROOT-014:** Validate launcher instance/config/UUID/credential/dependency paths before exec; use the recorded binary through CLOUDFLARED_BIN and preserve account-independent connector startup.
-- [ ] **ROOT-015:** Escape generated systemd paths/specifiers and Bash arguments independently; test spaces, Unicode, percent signs, dollar signs and rejected control characters.
+- [x] **ROOT-013:** Create the packaged launcher and user template with default.target, stable installation path and exact instance arguments; remove cross-user service identity settings.
+- [x] **ROOT-014:** Validate launcher instance/config/UUID/credential/dependency paths before exec; use the recorded binary through CLOUDFLARED_BIN and preserve account-independent connector startup.
+- [x] **ROOT-015:** Escape generated systemd paths/specifiers and Bash arguments independently; test spaces, Unicode, percent signs, dollar signs and rejected control characters.
 - [ ] **ROOT-016:** Retain all section 3.5 hardening and verify effective enforcement; safely clean uniquely scoped probe units after every exit/signal.
 - [ ] **ROOT-017:** Add explicit own-user lingering setup with no password agent; recheck success and handle denied policy, missing logind and stale/unknown state.
 - [ ] **ROOT-018:** Separate manager availability, lingering and unit enablement; never enable lingering from queries/plans and never disable it on uninstall.

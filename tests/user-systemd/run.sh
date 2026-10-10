@@ -47,6 +47,11 @@ podman run --detach --rm --name "$probe_container" --systemd=always \
 	--volume "$probe_source_dir/probe.sh:/opt/cftunnel-probe.sh:ro" \
 	--volume "$probe_source_dir/verify-sandbox.py:/opt/verify-sandbox.py:ro" \
 	--volume "$probe_project_dir/lib/service.sh:/opt/cftunnel-service.sh:ro" \
+	--volume "$probe_source_dir/launcher-probe.sh:/opt/launcher-probe.sh:ro" \
+	--volume "$probe_source_dir/launcher-connector-fixture.py:/opt/launcher-connector-fixture.py:ro" \
+	--volume "$probe_project_dir/lib:/opt/cftunnel-launcher-source/lib:ro" \
+	--volume "$probe_project_dir/libexec:/opt/cftunnel-launcher-source/libexec:ro" \
+	--volume "$probe_project_dir/VERSION:/opt/cftunnel-launcher-source/VERSION:ro" \
 	"${probe_mounts[@]}" "localhost/cftunnel-user-probe:$probe_target" >/dev/null
 probe_started=true
 probe_ready=false

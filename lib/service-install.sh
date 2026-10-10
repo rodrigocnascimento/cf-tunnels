@@ -37,7 +37,7 @@ service_install_record_validate() {
 	jq -e --argjson uid "$EUID" --arg template "$CFTUNNEL_SERVICE_TEMPLATE" '
 		def keys_are($k): (keys | sort) == ($k | sort);
 		def text: type == "string" and length > 0 and (test("[\u0000-\u001f\u007f]") | not);
-		keys_are(["schema_version","uid","install_kind","active_target","application_version","runtime_version","template","dependency","artifacts","units"]) and
+		(del(.root_paths) | keys_are(["schema_version","uid","install_kind","active_target","application_version","runtime_version","template","dependency","artifacts","units"])) and
 		.schema_version == 1 and .uid == $uid and
 		(.install_kind == "source" or .install_kind == "release") and
 		(.active_target | text) and (.application_version | text) and (.runtime_version | text) and
@@ -50,6 +50,9 @@ service_install_record_validate() {
 		(.units | type == "array" and all(.[]; keys_are(["manager","unit","config"]) and .manager == "user" and (.unit | text) and (.config | text))) and
 		([.units[].unit] | length == (unique | length))
 	' <<< "$data" >/dev/null 2>&1 || { service_error corrupt_record; return 1; }
+	if jq -e 'has("root_paths")' <<< "$data" >/dev/null; then
+		service_root_paths_validate "$(jq -c .root_paths <<< "$data")" || return 1
+	fi
 	target="$(jq -r .active_target <<< "$data")"
 	[[ "$target" == /* ]] || { service_error corrupt_record; return 1; }
 	service_safe_directory "$target" >/dev/null || return 1
@@ -93,8 +96,7 @@ service_install_record_validate() {
 		config="$(jq -r .config <<< "$artifact")"
 		# Strip the unit suffix before mapping; never consult a global zone.
 		target="${unit#cloudflared@}"
-		expected="$(service_config_for_instance "${target%.service}")" || return 1
-		[[ "$config" == "$expected" ]] || { service_error corrupt_record; return 1; }
+		service_config_path_allowed "${target%.service}" "$config" || { service_error corrupt_record; return 1; }
 	done < <(jq -c '.units[]' <<< "$data")
 }
 

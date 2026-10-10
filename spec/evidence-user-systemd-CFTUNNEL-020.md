@@ -234,3 +234,69 @@ review of trap scope, complete-image verification and unknown snapshot handling,
 all **18 transaction regressions were rerun successfully** against the final
 module. Shell syntax and staged whitespace checks passed. No live installation,
 service, Cloudflare resource or application version was changed.
+
+
+## Packaged user connector launcher
+
+The internal `lib/service-launcher.sh` module and `libexec/run-tunnel.sh` now
+provide the generated user template and startup boundary. UUID validation was
+moved unchanged into common.sh for reuse. The launcher validates the exact owned
+unit/config, installation identity/version, unchanged current pointer/template,
+private JSON UUID/account/secret, and managed dependency digest before replacing
+itself with the recorded binary. It never consults account/default-zone state,
+uses remote discovery, changes DNS, invokes a service manager or repairs state.
+A shared nonblocking installation lock protects preparation and is released
+before the resident exec. Clean environment and explicit empty alternative
+authentication flags prevent inherited/YAML tokens from superseding UUID JSON.
+Custom secrets of at least 32 decoded bytes remain accepted, matching upstream
+cloudflared. Historical flat zoned YAML remains an explicit recorded fallback;
+a present zoned primary must match the record.
+
+The generated template preserves every required protection and adds
+PrivateUsers, default.target, absolute stable launcher path, explicit XDG roots,
+WorkingDirectory=%h and ExecStart's literal-environment prefix. Percent signs,
+backslashes and quotes receive systemd escaping; spaces, dollars and Unicode
+were exercised in actual units. Configuration failure exits EX_CONFIG (78),
+preventing pointless automatic retries. RestartSec=10 preserves burst 5 / 30s
+while bounding automatic crash frequency below that limit; lock contention is
+retryable (75). This is not evidence of real delayed-network recovery.
+
+Actual unit execution exposed root ancestors appearing as overflow UID inside
+PrivateUsers. Root metadata is now captured and validated outside the namespace
+and stored privately as optional schema-1 root_paths. Startup requires that field
+inside the exact self-UID namespace, bootstraps it without symlink traversal and
+validates path/mode/device/inode before interpreting overflow ownership as root.
+It does not trust inherited proof or accept overflow ownership outside the
+namespace. Borrowed root executable metadata must also be captured by future
+setup; replacing or remounting attested paths requires explicit revalidation.
+These metadata helpers do not activate the production installer.
+
+Disposable Debian 12 (systemd 252) and Ubuntu 24.04 (systemd 255) fixtures passed
+with the generated template and packaged entry, using sample-only resident
+connectors. Each exercised two independent processes, no resident launcher child,
+default.target enablement, readable journal markers, effective NoNewPrivileges,
+descriptor/socket/realtime restrictions and memory limit, released startup lock,
+clean authentication environment, escaped paths and startup independent of an
+invalid sample account certificate. Five consecutive SIGKILL/restart cycles of
+one connector left the other PID unchanged. A credential permission fault exited
+78 without a restart loop. The base fixture separately verified MemoryMax with
+an actual cgroup OOM and real cloudflared 2026.9.3 version/local ingress validation.
+No real tunnel connections or account API operations were attempted.
+
+Both fixtures share the host kernel (6.12.86 x86_64); they do not establish native
+Ubuntu AppArmor policy, ARM64 support, boot before login, survival after logout,
+encrypted/network-home availability or actual connector network recovery.
+Ubuntu lingering was prepared by fixture administration, not product privilege
+fallback. Temporary units/containers are retired by the isolated harness.
+ROOT-013/014/015 are complete; readiness, installation/update/removal integration,
+migration and the remaining supported-host gates stay open. Application version
+and the host installation/services remain unchanged.
+
+
+Verification for this increment: **232 shell checks passed, 0 failures**, including
+19 launcher/namespace regressions. Python fixtures compile without writing
+bytecode; shell syntax and whitespace checks passed. The installed cloudflared
+2026.9.3 accepts the launch flag grammar in a clean-environment `run --help`
+invocation with nonexistent sample paths, without credential reads or network
+operations. Runtime compatibility preflight for other borrowed versions remains
+part of installer integration.

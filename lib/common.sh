@@ -27,3 +27,13 @@ slugify() {
 	local -x LC_ALL=C
 	echo "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g'
 }
+
+# Shared by remote discovery and local connector startup.
+validate_tunnel_uuid() {
+	local uuid="${1:-}"
+	local LC_ALL=C
+	local uuid_pattern='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+	[[ "$uuid" =~ $uuid_pattern ]] || return 1
+	[[ "$uuid" != "00000000-0000-0000-0000-000000000000" ]] || return 1
+	printf '%s\n' "${uuid,,}"
+}
