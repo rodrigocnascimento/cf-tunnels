@@ -479,7 +479,7 @@ Initial audit, foundation and isolated verification are recorded in
 ### Phase A — Architecture and supported-host evidence
 
 - [x] **ROOT-001:** Audit every executable, generated unit, indirect command and package manifest; record all privileged writes, service calls and sudo assumptions against section 2.
-- [ ] **ROOT-002:** Confirm the path, ownership, transaction, backend and schema decisions in this specification; resolve discrepancies before implementing dependent commands.
+- [x] **ROOT-002:** Confirm the path, ownership, transaction, backend and schema decisions in this specification; resolve discrepancies before implementing dependent commands.
 - [ ] **ROOT-003:** Reproduce required hardening on Debian 12 and Ubuntu 24.04 user managers; record kernel/systemd versions, namespace restrictions, cgroup delegation, effective limits, own journal access and boot-path availability.
 - [ ] **ROOT-004:** Validate an unprivileged probe/launcher with real cloudflared; document required user-namespace settings and failure behavior without weakening existing directives.
 - [ ] **ROOT-005:** Establish supported versions/architectures and unmet-prerequisite messages from that evidence; mark an incompatible target unsupported until its blocker is resolved.
@@ -490,7 +490,7 @@ Initial audit, foundation and isolated verification are recorded in
 - [ ] **ROOT-007:** Centralize canonical zone/name-to-unit/config mapping, including supported unzoned configs; keep existing identity spelling and route-listing scope.
 - [ ] **ROOT-008:** Implement the user-manager wrapper with argument arrays and bounded queries; ensure every normal systemctl operation includes `--user`.
 - [x] **ROOT-009:** Validate current-user runtime/session context; report missing/foreign bus/runtime safely without manufacturing directories, sessions or bus credentials.
-- [ ] **ROOT-010:** Implement exact owned-unit enumeration and install-record validation; classify missing, unmanaged, conflicting and corrupt resources separately. Structural validation and recorded-unit enumeration exist in `lib/service-install.sh`; effective unit/drop-in ownership and operational integration remain pending.
+- [ ] **ROOT-010:** Implement exact owned-unit enumeration and install-record validation; classify missing, unmanaged, conflicting and corrupt resources separately. Structural validation, recorded-unit enumeration and effective unit/drop-in ownership classification exist in `lib/service-install.sh`; operational consumer integration remains pending.
 - [ ] **ROOT-011:** Add per-user locking and recoverable publication records shared by installer, updater, uninstaller and migration; test contention and interrupted recovery. The internal boundary now provides nonblocking private `flock`, publication and interrupted recovery in `lib/service-transaction.sh`; installer/updater/uninstaller/migration integration and remaining publication failure points still need verification.
 - [ ] **ROOT-012:** Implement common readiness checks with safe reason codes; service/bus failure must block mutation rather than fall back to the system manager.
 

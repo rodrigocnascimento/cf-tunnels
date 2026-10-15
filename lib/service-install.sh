@@ -129,6 +129,85 @@ service_install_owned_units() {
 	jq -r '.units[].unit' -- "$path"
 }
 
+# Effective user-manager view of a recorded unit. A unit is "owned" only when
+# the manager loads it from our recorded template with no drop-ins, no generator
+# source and no transient shadow, and the template is a regular own file that
+# group/other cannot write. This separates the unit we installed from a
+# same-named foreign or modified unit. Read-only query + filesystem ownership.
+service_install_unit_effective_state() {
+	local unit="${1:-}" template="${2:-}"
+	local properties load fragment source dropins transient mode
+	[[ -n "${CFTUNNEL_SERVICE_TEMPLATE:-}" && "${CFTUNNEL_SERVICE_UID:-}" == "$EUID" && "$EUID" != 0 ]] || { service_error paths_uninitialized; return 1; }
+	service_validate_unit "$unit" || return 1
+	[[ "$template" == "$CFTUNNEL_SERVICE_TEMPLATE" ]] || { service_error corrupt_record; return 1; }
+	if ! properties="$(service_user_command show \
+		--property=LoadState,FragmentPath,SourcePath,DropInPaths,Transient -- "$unit" 2>/dev/null)"; then
+		printf 'unknown\n'; return 0
+	fi
+	load=""; fragment=""; source=""; dropins=""; transient=""
+	while IFS='=' read -r name value; do
+		case "$name" in
+		LoadState) load="$value" ;;
+		FragmentPath) fragment="$value" ;;
+		SourcePath) source="$value" ;;
+		DropInPaths) dropins="$value" ;;
+		Transient) transient="$value" ;;
+		esac
+	done <<< "$properties"
+	[[ -n "$load" ]] || { printf 'unknown\n'; return 0; }
+	if [[ "$load" == not-found ]]; then
+		# A not-found unit whose template still exists is a stale or masked
+		# manager view, not a missing installation; never report it as absence.
+		[[ -e "$template" ]] && { printf 'unknown\n'; return 0; }
+		printf 'missing\n'; return 0
+	fi
+	[[ "$transient" == yes ]] && { printf 'conflicting\n'; return 0; }
+	[[ -z "$dropins" ]] || { printf 'conflicting\n'; return 0; }
+	[[ -z "$source" ]] || { printf 'conflicting\n'; return 0; }
+	[[ "$fragment" == "$template" ]] || { printf 'unmanaged\n'; return 0; }
+	[[ -f "$template" && ! -L "$template" ]] || { printf 'conflicting\n'; return 0; }
+	[[ "$(stat -c '%u' -- "$template")" == "$EUID" ]] || { printf 'conflicting\n'; return 0; }
+	mode="$(stat -c '%a' -- "$template")" || return 1
+	(( (8#$mode & 0022) == 0 )) || { printf 'conflicting\n'; return 0; }
+	printf 'owned\n'
+}
+
+# Boot enablement is a separate fact from ownership. `enabled` means a
+# default.target wants link exists, is owned by us and resolves to our template.
+# A foreign, misdirected or unreadable link is `conflicting`; absence is
+# `disabled`. Read-only.
+service_install_unit_enablement_state() {
+	local unit="${1:-}" link target
+	[[ -n "${CFTUNNEL_SERVICE_CONFIG_DIR:-}" && "${CFTUNNEL_SERVICE_UID:-}" == "$EUID" && "$EUID" != 0 ]] || { service_error paths_uninitialized; return 1; }
+	service_validate_unit "$unit" || return 1
+	link="$CFTUNNEL_SERVICE_CONFIG_DIR/default.target.wants/$unit"
+	if [[ ! -e "$link" && ! -L "$link" ]]; then printf 'disabled\n'; return 0; fi
+	service_safe_directory "${link%/*}" >/dev/null || { printf 'conflicting\n'; return 0; }
+	[[ -L "$link" && "$(stat -c '%u' -- "$link")" == "$EUID" ]] || { printf 'conflicting\n'; return 0; }
+	[[ -e "$CFTUNNEL_SERVICE_TEMPLATE" ]] || { printf 'conflicting\n'; return 0; }
+	target="$(readlink -f -- "$link" 2>/dev/null)" || { printf 'conflicting\n'; return 0; }
+	[[ "$target" == "$(readlink -f -- "$CFTUNNEL_SERVICE_TEMPLATE")" ]] || { printf 'conflicting\n'; return 0; }
+	printf 'enabled\n'
+}
+
+# Aggregate effective ownership for every recorded unit. Requires a valid
+# record; prints {"units":[{"unit","state"}],"owned":bool}. `owned` is true only
+# when every recorded unit is owned. An unqueryable manager yields `unknown`
+# per unit and `owned:false`; it is never treated as absence or success.
+service_install_verify_units() {
+	local record unit state result='[]' owned=true
+	[[ -n "${CFTUNNEL_SERVICE_TEMPLATE:-}" && "${CFTUNNEL_SERVICE_UID:-}" == "$EUID" && "$EUID" != 0 ]] || { service_error paths_uninitialized; return 1; }
+	record="$(service_install_record_path)" || return 1
+	service_install_record_validate "$record" || return 1
+	while IFS= read -r unit; do
+		[[ -n "$unit" ]] || continue
+		state="$(service_install_unit_effective_state "$unit" "$CFTUNNEL_SERVICE_TEMPLATE")" || state=unknown
+		[[ "$state" == owned ]] || owned=false
+		result="$(jq -c --arg unit "$unit" --arg state "$state" '. + [{unit:$unit,state:$state}]' <<< "$result")" || return 1
+	done < <(jq -r '.units[].unit' "$record")
+	jq -cn --argjson units "$result" --argjson owned "$owned" '{units:$units,owned:$owned}'
+}
+
 # Execute a mutation under the shared installation lock. The descriptor belongs
 # to a subshell, so returns/signals release it without closing caller descriptors.
 # flock is an explicit runtime dependency. No waiting or password interaction.

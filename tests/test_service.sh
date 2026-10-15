@@ -460,3 +460,105 @@ test_service_install_record_rejects_multiple_json_documents() {
 	printf '%s\n%s\n' "$data" "$data" > "$record"
 	if service_install_owned_units >/dev/null 2>&1; then exit 1; fi
 }
+
+# ── Effective unit/drop-in ownership (ROOT-010) ──
+
+service_install_template_fixture() {
+	service_test_context
+	mkdir -p "${CFTUNNEL_SERVICE_TEMPLATE%/*}"
+	printf 'unit\n' > "$CFTUNNEL_SERVICE_TEMPLATE"
+	chmod 600 "$CFTUNNEL_SERVICE_TEMPLATE"
+}
+
+service_install_show() {
+	printf 'LoadState=%s\nFragmentPath=%s\nSourcePath=%s\nDropInPaths=%s\nTransient=%s\n' \
+		"$1" "$2" "$3" "$4" "$5"
+}
+
+test_service_install_unit_effective_state_classifies() {
+	service_install_template_fixture
+	local unit='cloudflared@example.com_web.service' template="$CFTUNNEL_SERVICE_TEMPLATE"
+	service_user_command() { service_install_show loaded "$template" "" "" no; }
+	assert_eq owned "$(service_install_unit_effective_state "$unit" "$template")"
+	service_user_command() { service_install_show not-found "" "" "" no; }
+	assert_eq unknown "$(service_install_unit_effective_state "$unit" "$template")"
+	rm "$template"
+	assert_eq missing "$(service_install_unit_effective_state "$unit" "$template")"
+	printf 'unit\n' > "$template"; chmod 600 "$template"
+	service_user_command() { service_install_show loaded "$HOME/.config/systemd/user/cloudflared@example.com_web.service" "" "" no; }
+	assert_eq unmanaged "$(service_install_unit_effective_state "$unit" "$template")"
+	service_user_command() { service_install_show loaded "$template" "" "$HOME/.config/systemd/user/cftunnel.conf" no; }
+	assert_eq conflicting "$(service_install_unit_effective_state "$unit" "$template")"
+	service_user_command() { service_install_show loaded "$template" "" "" yes; }
+	assert_eq conflicting "$(service_install_unit_effective_state "$unit" "$template")"
+	service_user_command() { service_install_show loaded "$template" /run/systemd/generator/cloudflared.service "" no; }
+	assert_eq conflicting "$(service_install_unit_effective_state "$unit" "$template")"
+	service_user_command() { return 1; }
+	assert_eq unknown "$(service_install_unit_effective_state "$unit" "$template")"
+}
+
+test_service_install_unit_effective_rejects_template_drift() {
+	service_install_template_fixture
+	local unit='cloudflared@example.com_web.service' template="$CFTUNNEL_SERVICE_TEMPLATE"
+	service_user_command() { service_install_show loaded "$template" "" "" no; }
+	chmod 666 "$template"
+	assert_eq conflicting "$(service_install_unit_effective_state "$unit" "$template")"
+	chmod 600 "$template"
+	mv "$template" "$template.saved"
+	ln -s "$template.saved" "$template"
+	assert_eq conflicting "$(service_install_unit_effective_state "$unit" "$template")"
+}
+
+test_service_install_unit_effective_rejects_foreign_template_argument() {
+	service_install_template_fixture
+	if service_install_unit_effective_state 'cloudflared@example.com_web.service' "$HOME/evil.service" >/dev/null 2>&1; then exit 1; fi
+}
+
+test_service_install_unit_enablement_state_classifies() {
+	service_install_template_fixture
+	local unit='cloudflared@example.com_web.service' wants="$CFTUNNEL_SERVICE_CONFIG_DIR/default.target.wants"
+	assert_eq disabled "$(service_install_unit_enablement_state "$unit")"
+	mkdir -p "$wants"
+	ln -s ../cloudflared@.service "$wants/$unit"
+	assert_eq enabled "$(service_install_unit_enablement_state "$unit")"
+	rm "$wants/$unit"
+	ln -s ../cloudflared@other.service "$wants/$unit"
+	assert_eq conflicting "$(service_install_unit_enablement_state "$unit")"
+	rm "$wants/$unit"
+	ln -s ../cloudflared@.service "$wants/$unit"
+	rm "$CFTUNNEL_SERVICE_TEMPLATE"
+	assert_eq conflicting "$(service_install_unit_enablement_state "$unit")"
+}
+
+test_service_install_verify_units_aggregates_effective_ownership() {
+	service_install_fixture
+	mkdir -p "${CFTUNNEL_SERVICE_TEMPLATE%/*}"
+	printf 'unit\n' > "$CFTUNNEL_SERVICE_TEMPLATE"
+	chmod 600 "$CFTUNNEL_SERVICE_TEMPLATE"
+	service_user_command() { service_install_show loaded "$CFTUNNEL_SERVICE_TEMPLATE" "" "" no; }
+	local output; output="$(service_install_verify_units)"
+	assert_eq true "$(jq -r .owned <<< "$output")"
+	assert_eq 'cloudflared@example.com_web.service' "$(jq -r '.units[0].unit' <<< "$output")"
+	assert_eq owned "$(jq -r '.units[0].state' <<< "$output")"
+	service_user_command() { service_install_show loaded "$CFTUNNEL_SERVICE_TEMPLATE" "" "" yes; }
+	output="$(service_install_verify_units)"
+	assert_eq false "$(jq -r .owned <<< "$output")"
+	assert_eq conflicting "$(jq -r '.units[0].state' <<< "$output")"
+}
+
+test_service_install_verify_units_requires_valid_record() {
+	service_test_context
+	if service_install_verify_units >/dev/null 2>&1; then exit 1; fi
+	assert_dir_not_exists "$CFTUNNEL_SERVICE_STATE_DIR"
+}
+
+test_service_install_unit_ownership_requires_resolved_paths() {
+	service_test_context
+	local log="$HOME/manager-effects" unit='cloudflared@example.com_web.service'
+	service_user_command() { printf 'systemctl\n' >> "$log"; return 1; }
+	unset CFTUNNEL_SERVICE_TEMPLATE CFTUNNEL_SERVICE_CONFIG_DIR CFTUNNEL_SERVICE_UID
+	if service_install_unit_effective_state "$unit" "" >/dev/null 2>&1; then exit 1; fi
+	if service_install_unit_enablement_state "$unit" >/dev/null 2>&1; then exit 1; fi
+	if service_install_verify_units >/dev/null 2>&1; then exit 1; fi
+	assert_file_not_exists "$log"
+}

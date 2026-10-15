@@ -373,3 +373,76 @@ version was changed. ROOT-012/016–018 remain unchecked until their rule is
 actually applied by the operational commands (and, for 016, until the probe
 cleanup is exercised on the supported-host fixtures).
 
+## Confirmed decisions — ROOT-002
+
+The section 3 decisions were confirmed with the maintainer before dependent
+commands were implemented:
+
+1. **One backend.** The current user's systemd manager replaces the system/sudo
+   paths entirely; there is no system-service fallback and no user/system
+   auto-selection for mutations. System-manager reads remain allowed only for
+   explicit legacy inventory/migration verification.
+2. **No installed base.** The project is greenfield with no third-party
+   installations, so legacy detection (ROOT-025) concerns only the maintainer's
+   own host cutover.
+3. **Internal until consumed.** The readiness/probe/hardening and
+   ownership/transaction boundaries stay passive internal foundations until
+   their operational consumers are migrated; tri-state checks must never let
+   `unknown` pass as success.
+
+The path, ownership, transaction and schema decisions in sections 3.2–3.3 and 5
+are implemented consistently by `lib/service.sh`, `lib/service-install.sh` and
+`lib/service-transaction.sh`; no spec discrepancy was found. The one ordering
+nuance is that ROOT-006/007/008/010/011 cannot be fully closed until their
+operational consumers exist (phases D–F); this is tracked, not a disagreement
+with the specification.
+
+## Effective unit and drop-in ownership — ROOT-010
+
+`lib/service-install.sh` now derives an *effective* ownership state per recorded
+unit from the user manager instead of trusting the record's structural shape.
+`service_install_unit_effective_state UNIT TEMPLATE` consults the bounded
+`systemctl --user show` wrapper for
+`LoadState,FragmentPath,SourcePath,DropInPaths,Transient` and classifies:
+
+- `owned`: the manager loads the unit from our recorded template, with no
+  drop-ins, no generator `SourcePath`, not transient, and the template is a
+  regular, own file that group/other cannot write.
+- `unmanaged`: the manager loads a same-named unit from a different fragment
+  path, i.e. a foreign or per-instance unit shadowing the template.
+- `conflicting`: a transient unit, any drop-in, a generator source, or a
+  template that is symlinked, foreign-owned or group/other-writable.
+- `missing`: `not-found` with no template file present.
+- `unknown`: manager unreachable, malformed output, or `not-found` while the
+  template still exists (stale/masked manager view). It is never treated as
+  absence or success.
+
+Because the installer publishes only the shared template and no per-instance
+unit files, requiring `FragmentPath` to equal the recorded template detects both
+a shadowing instance unit and a legacy global template. A live `systemctl --user
+show` on a packaged template instance confirmed the field semantics
+(`FragmentPath` = the template file, empty `SourcePath`/`DropInPaths`,
+`Transient=no`).
+
+All three functions fail closed with `paths_uninitialized` when the boundary was
+never resolved, so an empty resolved-template value can never compare equal to an
+empty argument and reach the live manager.
+
+`service_install_unit_enablement_state UNIT` keeps boot enablement a separate
+fact: `enabled` requires an own `default.target.wants` link that resolves to the
+existing template; a foreign, misdirected or dangling link is `conflicting`;
+absence is `disabled`. `service_install_verify_units` requires a valid record
+and aggregates every recorded unit into
+`{"units":[{"unit","state"}],"owned":bool}`, where `owned` is true only when all
+units are `owned`.
+
+This is the effective-ownership half of ROOT-010; the record/artifact halves
+already existed. Operational integration (consumers calling this before any
+destructive operation) and readiness wiring remain pending, so ROOT-010 stays
+unchecked.
+
+Verification for this increment: the full shell suite passed **262 checks, 0
+failures**, including 7 new ownership regressions. `bash -n` passed for the
+module and its tests. No live installation, service, Cloudflare resource or
+application version was changed.
+
