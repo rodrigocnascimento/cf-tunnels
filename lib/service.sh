@@ -174,15 +174,34 @@ service_runtime_context() {
 	CFTUNNEL_SERVICE_BUS="$address"
 }
 
+# Bounded invocation inside the current user's manager/session. Every normal
+# manager command is explicitly --user; there is never a system-manager
+# fallback and never a password/elevation agent. Callers pass an argument array.
+service_bounded() {
+	local uid="${CFTUNNEL_SERVICE_UID:-}"
+	[[ "$uid" == "$EUID" && "$uid" != 0 ]] || { service_error wrong_user; return 1; }
+	service_runtime_context || return 1
+	command -v timeout >/dev/null 2>&1 || { service_error dependency_missing; return 1; }
+	timeout --kill-after=1s "${CFTUNNEL_SERVICE_BOUNDED_SECONDS:-5}s" env LC_ALL=C \
+		XDG_RUNTIME_DIR="$CFTUNNEL_SERVICE_RUNTIME" DBUS_SESSION_BUS_ADDRESS="$CFTUNNEL_SERVICE_BUS" "$@"
+}
+
+service_user_command() {
+	command -v systemctl >/dev/null 2>&1 || { service_error user_manager_unavailable; return 1; }
+	service_bounded systemctl --user --no-ask-password --no-pager "$@"
+}
+
+service_manager_version() {
+	local version
+	version="$(service_user_command show --property=Version --value)" || return 1
+	[[ -n "$version" ]] || { service_error user_manager_unavailable; return 1; }
+	printf '%s\n' "$version"
+}
+
 service_user_query() {
 	local unit="${1:-}"
 	service_validate_unit "$unit" || return 1
-	service_runtime_context || return 1
-	command -v timeout >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1 || { service_error user_manager_unavailable; return 1; }
-	timeout --kill-after=1s 5s env LC_ALL=C \
-		XDG_RUNTIME_DIR="$CFTUNNEL_SERVICE_RUNTIME" DBUS_SESSION_BUS_ADDRESS="$CFTUNNEL_SERVICE_BUS" \
-		systemctl --user --no-ask-password --no-pager show \
-		--property=LoadState,ActiveState,SubState,UnitFileState,MainPID -- "$unit"
+	service_user_command show --property=LoadState,ActiveState,SubState,UnitFileState,MainPID -- "$unit"
 }
 
 service_unit_snapshot() {

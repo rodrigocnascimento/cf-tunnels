@@ -300,3 +300,76 @@ bytecode; shell syntax and whitespace checks passed. The installed cloudflared
 invocation with nonexistent sample paths, without credential reads or network
 operations. Runtime compatibility preflight for other borrowed versions remains
 part of installer integration.
+
+
+## Readiness, lingering and effective hardening — ROOT-012/016–018
+
+`lib/service-probe.sh` and `lib/service-readiness.sh` add the shared readiness
+boundary. Both are passive internal modules: sourcing performs no discovery,
+service call or write. They are not yet sourced by `run.sh`; the operational
+backend is unchanged and `service.check` is still unimplemented (phase F).
+
+Effective hardening (ROOT-016): a uniquely named, non-networked transient user
+unit is started with the same directive set the template uses
+(`service_probe_required_properties`, asserted against the generated template so
+they cannot drift). The unit reports NoNewPrivs, soft/hard descriptor limits and
+the one-UID namespace mapping, writes a private-tmp marker and a journal marker,
+then stays resident so the effective `memory.max` can be read from the cgroup.
+Socket-family and realtime restrictions are observed by a second one-shot unit
+that attempts the syscalls (AF_UNIX must be denied, AF_INET allowed, SCHED_FIFO
+denied). Results are reduced to tri-state per requirement: a definite failure is
+`unsupported`, an unobservable value stays `unknown` and never passes. Evidence
+is a mode-600, schema-versioned, non-secret file under the private state
+directory; it is revalidated against the current kernel/systemd/template context
+on every read and becomes `unknown` when missing, stale, public, symlinked or
+corrupt. Read-only commands never create probe units. Probes run in a subshell
+that stops both units and removes markers on every exit/signal path.
+
+Lingering (ROOT-017/018): `service_linger_state` uses the explicit numeric UID
+and `--no-ask-password`; `service_linger_enable` is an explicit setup action that
+never invokes a password/elevation agent, enables only the caller's own UID,
+re-reads the state and fails closed on a denied policy, missing logind or unknown
+state. Availability (bus/manager), lingering and enablement are separate facts;
+the read-only readiness aggregate never enables lingering.
+
+Readiness (ROOT-012): `service_readiness_collect` emits the section 4 `data`
+object with `ready`, a canonical first `reason`, all failing/unknown `blockers`,
+`manager:"user"` and the eight tri-state `checks`. `legacy_conflict=false` is the
+only passing conflict value; a legacy conflict is an active or boot-enabled
+*system* connector for a recorded unit (read-only unprivileged query), and an
+unqueryable system manager is `legacy_state_unknown`. A pending publication is
+reported as `migration_incomplete`. A failure blocks mutation rather than falling
+back to the system manager. `lib/service.sh` gained a bounded, explicit
+`--user` wrapper (`service_bounded`/`service_user_command`/`service_manager_version`);
+`service_user_query` now reuses it with no behavior change.
+
+A real bug was found and fixed by running the probe against the live manager: the
+behaviour helper was written under `/tmp`, which the probe unit's own
+`PrivateTmp=true` hides, so socket/realtime were reported `unknown`. The code now
+travels as an argv element (`python3 -c`), with a regression test asserting no
+`/tmp` file path is used.
+
+Live execution on the maintainer's Debian 13 host (kernel 6.12.86 x86_64, user
+manager systemd 257.9) produced, with no leftover probe units:
+
+```
+hardening=supported journal=available
+nnp=1 nofile=65536/65536 uid_map=1 memory_max=268435456 tmp_isolated=1
+unix=denied inet=allowed rt=denied
+```
+
+Limitations: this is one x86_64 Debian 13 user manager, not the isolated Debian
+12/Ubuntu 24.04 fixtures and not ARM64. It is not boot-before-login, last-logout,
+AppArmor, encrypted/network-home or real-connectivity evidence. The readiness
+aggregate is not yet wired to any command, so success here is not an
+operational zero-sudo claim. `legacy_conflict` enumerates only already-recorded
+units; broad pre-migration discovery remains phase H.
+
+Verification for this increment: the full shell suite passed **255 checks, 0
+failures**, including 7 new probe regressions, 12 new readiness regressions, and
+syntax validation of both modules. `bash -n` and the Makefile smoke phase cover
+the new files. No live installation, service, Cloudflare resource or application
+version was changed. ROOT-012/016–018 remain unchecked until their rule is
+actually applied by the operational commands (and, for 016, until the probe
+cleanup is exercised on the supported-host fixtures).
+

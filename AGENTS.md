@@ -41,7 +41,7 @@ invoke systemd directly. Core verification is manual +
 ## Verification & Testing
 
 - Syntax check: `bash -n run.sh`
-- Test suite: `cd tests && ./run.sh` (functions, zones, credential transactions and binding, safe removal, fail-closed remote discovery, local listing, parser, version reporting, YAML, logging, and installer regressions)
+- Test suite: `cd tests && ./run.sh` (functions, zones, credential transactions and binding, safe removal, fail-closed remote discovery, local listing, parser, version reporting, YAML, logging, service readiness/hardening probes, and installer regressions)
 - Test suite with full output: `cd tests && ./run.sh --verbose`
 - The user-service socket fixtures in `tests/test_service.sh` require Python 3
   for verification only; Python is not a shipped runtime dependency.
@@ -138,6 +138,7 @@ The `install.sh` template includes these directives (do not remove):
 - The packaged `libexec/run-tunnel.sh` starts only an exact recorded instance using its UUID JSON and recorded `CLOUDFLARED_BIN`. It must not load zone/default/account state, recover transactions or invoke systemd/Cloudflare management APIs.
 - Keep `PrivateUsers=true`. Its overflow-owned root paths require private outside-namespace `root_paths` metadata matching path, mode, device and inode in the exact self-UID namespace. Never globally accept overflow UID ownership or inherited namespace proof.
 - Launcher regressions live in `tests/test_service_launcher.sh`. `tests/user-systemd/run.sh` additionally exercises the actual generated template and packaged launcher in disposable Debian/Ubuntu managers with sample connectors and no network operations. Native boot/logout, real connector health and ARM64 remain separate gates.
+- Readiness and effective-hardening regressions live in `tests/test_service_probe.sh` and `tests/test_service_readiness.sh`. The probe caches mode-600, context-bound evidence and is revalidated, never re-run, by read-only commands; results are tri-state (`supported`/`unsupported`/`unknown`) and `unknown` never passes. These modules are internal foundations and are not yet sourced by `run.sh` or surfaced as `service check`.
 
 ## When Modifying Scripts
 
