@@ -17,12 +17,13 @@ Usage:
   curl -fsSL https://raw.githubusercontent.com/rodrigocnascimento/cf-tunnels/main/install-cftunnel.sh | bash -s -- [install.sh options]
 
 Options are passed to the bundled install.sh, for example:
-  --skip-cloudflared  Do not install cloudflared
-  --skip-symlink      Do not create /usr/local/bin/cftunnel
-  --force             Replace the current cftunnel link/file
+  --skip-cloudflared  Borrow the cloudflared already on your PATH
+  --skip-symlink      Do not create/update the ~/.local/bin/cftunnel entry link
+  --force             Replace conflicting user-owned files (originals are backed up)
 
-Run as your regular user. The installer requests sudo only for system files.
-Zone authentication is performed later with `cftunnel zone login`.
+Run as your regular user. cftunnel installs only into your own account and never
+uses sudo or writes system directories. Zone authentication is performed later
+with `cftunnel zone login`.
 HELP
 }
 
@@ -87,7 +88,7 @@ main() {
 		show_help
 		return 0
 	fi
-	[[ $EUID -ne 0 ]] || die "run as your regular user, not through sudo; install.sh will request sudo only where needed"
+	[[ $EUID -ne 0 ]] || die "run as your regular user, not through sudo; cftunnel never escalates privileges"
 
 	local arch asset checksum_asset base_url temp_dir archive checksum_file expected_version actual_hash
 	case "$(uname -s)" in Linux) : ;; *) die "supported platforms are Linux x64 and Linux ARM64" ;; esac
@@ -116,14 +117,20 @@ main() {
 
 	tar --no-same-owner --no-same-permissions -xzf "$archive" -C "$temp_dir" || die "could not extract the verified release bundle"
 	local package="$temp_dir/cf-tunnels"
-	[[ -f "$package/install.sh" && -f "$package/VERSION" && -f "$package/lib/tui-runtime.sh" ]] || die "release bundle is missing required cftunnel files"
+	[[ -f "$package/install.sh" && -f "$package/run.sh" && -f "$package/VERSION" ]] || die "release bundle is missing required cftunnel files"
+	[[ -f "$package/lib/service.sh" && -f "$package/lib/tui-runtime.sh" && -f "$package/libexec/run-tunnel.sh" ]] || die "release bundle is missing required cftunnel files"
 	expected_version="$(tr -d '[:space:]' < "$package/VERSION")"
 	[[ "$expected_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]] || die "release bundle contains an invalid application version"
 	source "$package/lib/tui-runtime.sh"
 	verify_cftunnel_runtime "$package" "$expected_version" || die "bundled TUI/log runtime verification failed"
 
+	# Resolve the release root through the same user-path rules the bundled
+	# installer uses, so the release target is recognised as install_kind=release.
+	source "$package/lib/service.sh"
+	service_resolve_paths >/dev/null || die "could not resolve safe user installation paths; ensure \$HOME and your XDG data/config/state directories are owned by you and not writable by others"
+
 	actual_hash="$(sha256sum "$archive" | awk '{print $1}')"
-	local install_root="$HOME/.local/share/cftunnel/releases"
+	local install_root="$CFTUNNEL_SERVICE_DATA_DIR/releases"
 	mkdir -p "$install_root" || die "could not create the user install directory"
 	install_root="$(cd "$install_root" && pwd -P)"
 	local install_dir="$install_root/$expected_version-${actual_hash:0:12}"
@@ -135,18 +142,8 @@ main() {
 		mv -- "$package" "$install_dir" || die "could not install the verified release bundle"
 	fi
 
-	local install_args=("$@") symlink_path="/usr/local/bin/cftunnel" linked_target
-	if [[ -L "$symlink_path" ]]; then
-		linked_target="$(readlink -f "$symlink_path" 2>/dev/null || true)"
-		case "$linked_target" in
-		"$install_root"/*/run.sh)
-			[[ " ${install_args[*]} " == *" --force "* ]] || install_args+=(--force)
-			;;
-		esac
-	fi
-
 	echo "Installing cftunnel $expected_version from $install_dir..."
-	bash "$install_dir/install.sh" "${install_args[@]}"
+	bash "$install_dir/install.sh" "$@"
 }
 
 if [[ "${CFTUNNEL_INSTALLER_LIBRARY_ONLY:-false}" != "true" ]]; then

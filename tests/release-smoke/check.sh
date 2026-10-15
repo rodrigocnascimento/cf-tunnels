@@ -7,6 +7,16 @@ if command -v bun >/dev/null 2>&1; then
 	exit 1
 fi
 
+# The container has no login session, so bring up a user manager and lingering
+# before installing. The installer itself requires and rechecks both.
+sudo loginctl enable-linger "$(id -un)"
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+for attempt in {1..30}; do
+	if systemctl --user is-system-running 2>/dev/null | grep -Eq '^(running|degraded)$'; then break; fi
+	sleep 1
+done
+systemctl --user show --property=Version --value >/dev/null
+
 task_installer="$(mktemp)"
 task_transcript="$(mktemp)"
 trap 'rm -f -- "$task_installer" "$task_transcript"' EXIT
@@ -32,9 +42,15 @@ else
 	bash "$task_installer"
 fi
 
+export PATH="$HOME/.local/bin:$PATH"
 cftunnel --version
-[[ -x /usr/local/bin/cloudflared ]]
+[[ -x "$HOME/.local/bin/cloudflared" ]]
+[[ "$(readlink "$HOME/.local/bin/cftunnel")" == "$HOME/.local/share/cftunnel/current/run.sh" ]]
 command -v cloudflared
+# A user-scoped install must not touch system directories.
+[[ ! -e /usr/local/bin/cftunnel ]]
+[[ ! -e /etc/systemd/system/cloudflared@.service ]]
+
 cftunnel capabilities --output json | jq -e '.ok and .data.operations["tunnel.list"].json' >/dev/null
 cftunnel zone list --output json | jq -e '.data.zones == []' >/dev/null
 cftunnel --all-zones list --output json | jq -e '.data.tunnels == []' >/dev/null
@@ -50,11 +66,10 @@ cftunnel log write --type system --level info --message "Release smoke check"
 cftunnel log query --output json | jq -e 'any(.data.events[]; .message == "Release smoke check")' >/dev/null
 cftunnel log write --zone example.com --type system --level info --message 'Scoped smoke check'
 cftunnel log query --zone example.com --output text | grep -q 'Scoped smoke check'
-sudo systemctl daemon-reload
-systemctl cat cloudflared@.service >/dev/null
-sudo systemd-analyze verify /etc/systemd/system/cloudflared@.service
+systemctl --user cat cloudflared@.service >/dev/null
+systemd-analyze verify "$HOME/.config/systemd/user/cloudflared@.service"
 
 # The released, compiled TUI runs in a pseudo-terminal, with no Bun installation.
 (sleep 2; printf 'q') | timeout 15 script --quiet --return --command 'cftunnel tui' "$task_transcript" >/dev/null
 grep -q CFTUNNEL "$task_transcript"
-echo "Release smoke passed: installer, CLI contracts, local plan, log runtime, systemd template, and production TUI (no Bun)."
+echo "Release smoke passed: installer, installer user scope, installer CLI, planning, logging and TUI runtime"

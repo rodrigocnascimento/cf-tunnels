@@ -497,3 +497,79 @@ The full shell suite passed **276 checks, 0 failures**. `bash -n` and
 `make smoke` passed. No live installation, service, Cloudflare resource or
 application version was changed, and `run.sh` does not source the new module.
 
+## Installer rewired to the user boundary — ROOT-017, -020–026
+
+The second block-3 increment rewrites `install.sh` and `install-cftunnel.sh` as
+user-only consumers of the staging/publication boundary. Everything is written
+inside the invoking user's own directories; there is no `sudo`/`su`/`doas`/
+`pkexec` call, no write to `/etc` or `/usr/local`, and root is rejected before
+any staging.
+
+Installation order in `install.sh`: reject root (`EUID != 0`) → `need` jq,
+sha256sum, stat, mktemp → `service_resolve_paths` → read-only
+`service_stage_legacy_state` with explicit refusal and migration guidance on
+`legacy_present` → require `service_manager_state == available` → explicit
+`service_linger_enable` → `service_install_recover` → resolve target and detect
+`install_kind` (`release` only for `<data>/cftunnel/releases/<one-component>`) →
+read and validate `VERSION` → verify the bundled runtime/manifest
+(`verify_cftunnel_runtime` retains platform/arch/version/hash checks, Bun only
+rebuilds under `--force`) → create a private mode-700 payloads and work directory
+→ stage the dependency → assemble the candidate with `service_stage_candidate` →
+resolve user-owned conflicts → publish with `service_install_publish` → reload
+the user manager only when the template artifact hash changed → emit PATH
+guidance.
+
+- Managed dependency: an existing owned `bin/cloudflared` is kept, otherwise a
+  real `cloudflared` found with `type -P` (the shell wrapper function is ignored)
+  is copied, otherwise it is downloaded to a private work file with five bounded
+  retries; an empty/partial/failed download never produces a payload
+  (`unsafe_dependency`/`failed to download…`).
+- `--skip-cloudflared` stages a borrowed reference; borrowing the owned path is
+  refused, and a managed→borrowed downgrade fails closed
+  (`dependency_adoption_required`) with the record unchanged.
+- `--skip-symlink` passes `no-link`, which omits a fresh `bin/cftunnel` on a first
+  install and preserves an existing one on reinstall.
+- `--force` moves a conflicting *user-owned* artifact (one our record does not
+  own) into a private mode-700 `install/replaced/` backup before publishing;
+  root-owned or global conflicts always refuse, and `--force` never bypasses the
+  transactional integrity checks.
+- `install-cftunnel.sh` no longer creates `/usr/local/bin/cftunnel` and no longer
+  forces `--force`; it resolves the release root through the bundled
+  `lib/service.sh` (`service_resolve_paths` → `<data>/cftunnel/releases`),
+  verifies the checksum/members/runtime, installs the release directory and
+  delegates to the rewritten `install.sh`.
+
+Deliberate deferrals recorded here (also in spec §5.1): the effective-hardening
+probe is not yet a pre-publish install gate, because `service_probe_context`
+needs the published template and the socket/realtime observation needs `python3`;
+the gate is deferred to the Phase F `service check` surface instead of adding a
+runtime Python dependency. The operational CLI (`run.sh`, `lib/tunnel.sh`,
+`uninstall.sh`) still uses the legacy system scope, so this branch is not a
+shippable replacement until Phases E–G land, and the README/Wiki install
+instructions still describe the released system-scoped flow until Phase H.
+
+Host prerequisite found while validating here: `service_safe_directory` rejects
+any installation ancestor that is group- or other-writable unless it is
+root-owned and sticky. The maintainer's `~/.local` is currently mode `775`
+(group-writable), so on that host `service_resolve_paths` fails with
+`service: writable_path` before any staging; the directory must be made
+non-group-writable (`chmod g-w ~/.local`) before the new installer can run. The
+installer does not change such permissions itself. Isolated tests use mode-700
+home fixtures and are unaffected.
+
+The optional `tests/release-smoke.sh`
+flow was updated to the user-scoped expectations (user manager/lingering bring-up,
+`~/.local/bin` artifacts, `systemctl --user`, no `/etc`/`/usr/local` writes) and
+its candidate archive now includes `libexec`; it was not run locally because
+`podman` is not available and container evidence is not boot evidence.
+
+Verification: `tests/test_install.sh` adds 11 regressions (fresh source install
+publishes the user artifacts; release target constraints; `--skip-symlink`
+carries an existing link forward; managed→borrowed refusal; borrowed install;
+legacy refusal; missing user manager refusal; lingering failure refusal;
+`--force` conflict backup; missing-runtime refusal; partial-download rejection)
+and `tests/test_installer.sh` is adapted to the kind detection and option
+parsing. The suite runs the new file in the smoke-syntax loop and Phase 3, and
+`tests/Makefile` smoke includes it. The full shell suite passed **289 checks, 0
+failures**; `bash -n` and `make smoke` passed.
+
