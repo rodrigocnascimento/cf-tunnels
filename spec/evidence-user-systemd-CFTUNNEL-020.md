@@ -446,3 +446,54 @@ failures**, including 7 new ownership regressions. `bash -n` passed for the
 module and its tests. No live installation, service, Cloudflare resource or
 application version was changed.
 
+## Installation staging core — ROOT-020, -021, -023, -024, -025, -026
+
+The first block-3 increment adds `lib/service-install-stage.sh`, an internal
+boundary that turns an install request into a validated private candidate record
+plus content-addressed payloads for `service_install_publish`. It is not yet
+sourced by `run.sh`; the legacy system-wide `install.sh`/`install-cftunnel.sh`
+still run until the installer is rewired.
+
+- `service_stage_install_directory` / `service_stage_candidate_path` derive the
+  mode-700 `$CFTUNNEL_SERVICE_STATE_DIR/install` directory (created on demand)
+  and the candidate path under it, failing closed with `paths_uninitialized`
+  unless the user boundary is resolved and `EUID != 0`.
+- `service_stage_validate_executable` accepts only an absolute, single-link,
+  readable, executable, non-world-writable regular file that actually runs
+  `--version`; a root-owned or own-uid owner is permitted, anything else is
+  `foreign_dependency`.
+- `service_stage_dependency_managed SOURCE PAYLOADS` validates the source,
+  copies it to a mode-600 content-addressed payload without touching the source,
+  re-verifies the staged digest, and emits
+  `{dependency:{path,ownership:"managed"},artifact:{...}}`. A partial or
+  non-running executable is rejected before any payload exists.
+- `service_stage_dependency_borrowed PATH PAYLOADS` validates an external
+  executable and references it in place with no artifact and no payload; a path
+  inside the owned bin directory is rejected (`invalid_dependency`) because it
+  must be managed.
+- `service_stage_legacy_state` performs a bounded, read-only inventory
+  (`service_stage_system_unit_files` is the sole system-manager read) of the
+  global command resolution, `/etc/systemd/system/cloudflared@.service` and
+  `cloudflared@*.service` system units. Missing `systemctl`/`timeout` or a failed
+  query yields `system_units=unknown`, never `absent`; nothing is written.
+- `service_stage_path_state` reports `on_path`, `resolution`
+  (`owned`/`foreign`/`absent`) and precise guidance without editing startup files
+  or a system PATH.
+- `service_stage_candidate` assembles the candidate record: template payload
+  rendered by `service_user_template`, the `current` pointer and (unless
+  `no-link`) the `bin/cftunnel` link, plus the managed binary artifact. Existing
+  `units` and any old artifact not replaced are preserved (no ownership drop);
+  replacing a managed binary with a borrowed one fails closed
+  (`dependency_adoption_required`). The candidate is written mode 600 and
+  validated by `service_install_record_validate` before it is returned.
+
+Verification for this increment: 14 new checks (12 `test_service_install_stage.sh`
+regressions covering managed/borrowed staging, invalid-executable rejection,
+legacy inventory and unqueryable-manager handling, PATH resolution, candidate
+assembly plus publication, link omission/carry-forward, unit preservation on
+update, managed→borrowed rejection, unsafe-input rejection and unresolved-path
+failure; the module also joins the `lib/*.sh` and explicit smoke syntax loops).
+The full shell suite passed **276 checks, 0 failures**. `bash -n` and
+`make smoke` passed. No live installation, service, Cloudflare resource or
+application version was changed, and `run.sh` does not source the new module.
+

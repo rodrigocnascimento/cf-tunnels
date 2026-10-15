@@ -49,7 +49,8 @@ service_resolve_paths() {
 	local bin_dir data_root config_root state_root
 	unset CFTUNNEL_SERVICE_UID CFTUNNEL_SERVICE_USER CFTUNNEL_SERVICE_HOME CFTUNNEL_SERVICE_BIN_DIR \
 		CFTUNNEL_SERVICE_DATA_DIR CFTUNNEL_SERVICE_CONFIG_DIR CFTUNNEL_SERVICE_STATE_DIR \
-		CFTUNNEL_SERVICE_TEMPLATE CFTUNNEL_SERVICE_CURRENT CFTUNNEL_SERVICE_RUNTIME CFTUNNEL_SERVICE_BUS
+		CFTUNNEL_SERVICE_TEMPLATE CFTUNNEL_SERVICE_CURRENT CFTUNNEL_SERVICE_RUNTIME CFTUNNEL_SERVICE_BUS \
+		CFTUNNEL_SERVICE_GLOBAL_BIN_DIR CFTUNNEL_SERVICE_GLOBAL_TEMPLATE
 	uid="$(id -u)" || return 1
 	[[ "$uid" == "$EUID" && "$uid" != 0 ]] || { service_error wrong_user; return 1; }
 	if [[ -n "${RUN_USER:-}" ]]; then
@@ -81,6 +82,10 @@ service_resolve_paths() {
 	CFTUNNEL_SERVICE_STATE_DIR="$state_root"
 	CFTUNNEL_SERVICE_TEMPLATE="$config_root/cloudflared@.service"
 	CFTUNNEL_SERVICE_CURRENT="$data_root/current"
+	# Fixed global paths. These identify a legacy system installation for
+	# read-only detection; the user backend never writes them.
+	CFTUNNEL_SERVICE_GLOBAL_BIN_DIR="/usr/local/bin"
+	CFTUNNEL_SERVICE_GLOBAL_TEMPLATE="/etc/systemd/system/cloudflared@.service"
 }
 
 service_unit_for() {
