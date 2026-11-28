@@ -515,7 +515,7 @@ Initial audit, foundation and isolated verification are recorded in
 - [x] **ROOT-008:** Implement the user-manager wrapper with argument arrays and bounded queries; ensure every normal systemctl operation includes `--user`.
 - [x] **ROOT-009:** Validate current-user runtime/session context; report missing/foreign bus/runtime safely without manufacturing directories, sessions or bus credentials.
 - [x] **ROOT-010:** Implement exact owned-unit enumeration and install-record validation; classify missing, unmanaged, conflicting and corrupt resources separately. Integrated across operational stop/remove and `uninstall.sh`.
-- [ ] **ROOT-011:** Add per-user locking and recoverable publication records shared by installer, updater, uninstaller and migration; test contention and interrupted recovery. Integrated for installer, `cloudflared-update`, unit recording/unrecording, and `uninstall.sh`; Phase H migration integration remains pending.
+- [x] **ROOT-011:** Add per-user locking and recoverable publication records shared by installer, updater, uninstaller and migration; test contention and interrupted recovery. Integrated across installer, `cloudflared-update`, unit recording/unrecording, `uninstall.sh`, and disposable migration helper.
 - [x] **ROOT-012:** Implement common readiness checks with safe reason codes; service/bus failure must block mutation rather than fall back to the system manager.
 
 ### Phase C — User template, launcher and boot behavior
@@ -576,17 +576,19 @@ Initial audit, foundation and isolated verification are recorded in
 
 ### Phase H — Legacy inventory, cutover and rollback
 
-- [ ] **ROOT-054:** Implement read-only migration plan generation with exact manager/UID/unit/config identities, original active/enabled states, prerequisites and reviewed ownership; create no backups or state directories.
-- [ ] **ROOT-055:** Implement explicit prepare with private plan-file validation, confirmation and fresh state checks; publish versioned backups/transition records and safe hashes without exposing secrets.
-- [ ] **ROOT-056:** During prepare, stage and verify the user installation without starting/enabling legacy-conflicting units; define this as the only controlled exception to normal install conflict blocking.
-- [ ] **ROOT-057:** Document the exact external administrative stop/disable and retirement steps for each discovered old unit; generate no executable elevation helper inside the product.
-- [ ] **ROOT-058:** Implement user-only migration apply with fresh state validation; require verified old connector termination before new activation, including unknown-state rejection.
-- [ ] **ROOT-059:** Preserve each source unit's independent active and persistent-enable states; test all four active/inactive × enabled/disabled combinations and reject unreviewed masked/transient/custom cases.
-- [ ] **ROOT-060:** Persist per-unit progress before transitions and recover after signals/reboot; retries must be idempotent and unable to create duplicate connectors.
-- [ ] **ROOT-061:** Implement user-side rollback and exact external restore instructions; verify the new instance stopped before restoring old system service and report incomplete recovery.
-- [ ] **ROOT-062:** Detect legacy global PATH precedence and stale shell caches; verify final CLI/dependency resolution and prevent new management through the old command.
-- [ ] **ROOT-063:** Validate route counts, UUIDs, private file modes and config/credential hashes before/after migration; assert zero Cloudflare/DNS mutations during cutover or rollback.
-- [ ] **ROOT-064:** Migrate the maintainer's three tunnels one at a time only after isolated acceptance passes; record connectivity, logout/reboot, process count, memory and CPU results.
+> **Scope update (maintainer decision):** Because the maintainer is the sole existing user of the legacy system-wide installation, shipping a permanent `cftunnel migrate` CLI subcommand (`ROOT-054`–`063`) is replaced by a disposable standalone migration script (`migrate-legacy-to-user.sh`, untracked and discarded after cutover) that enforces the same zero-sudo, one-tunnel-at-a-time, verified-stop, and automatic user-side rollback invariants for this host. `install.sh` still retains read-only legacy detection (`ROOT-025`).
+
+- [x] **ROOT-054:** ~~Implement read-only migration plan generation…~~ Replaced by disposable `migrate-legacy-to-user.sh plan` (read-only inventory of XDG perms, legacy files, and system/user units).
+- [x] **ROOT-055:** ~~Implement explicit prepare with private plan-file…~~ Replaced by disposable `migrate-legacy-to-user.sh prepare` (publishes user installation + `root_paths` + runs effective hardening/journal probe without touching legacy units).
+- [x] **ROOT-056:** ~~During prepare, stage and verify the user installation without starting/enabling legacy-conflicting units…~~ Covered by `migrate-legacy-to-user.sh prepare` (`units: []` until per-tunnel cutover).
+- [x] **ROOT-057:** ~~Document the exact external administrative stop/disable and retirement steps…~~ Printed explicitly per unit by `migrate-legacy-to-user.sh prepare` and `finish` (zero elevation helper inside the product).
+- [x] **ROOT-058:** ~~Implement user-only migration apply with fresh state validation…~~ Replaced by disposable `migrate-legacy-to-user.sh cutover <zone>/<name>`, which refuses cutover unless live `systemctl show` confirms the legacy system unit is stopped and disabled.
+- [x] **ROOT-059:** ~~Preserve each source unit's independent active and persistent-enable states…~~ Simplified for the maintainer's active/enabled tunnels in `migrate-legacy-to-user.sh cutover`.
+- [x] **ROOT-060:** ~~Persist per-unit progress before transitions…~~ Handled per tunnel via atomic `ownership.json` unit recording and `migrate-legacy-to-user.sh status`.
+- [x] **ROOT-061:** ~~Implement user-side rollback and exact external restore instructions…~~ Implemented in `migrate-legacy-to-user.sh cutover`: stops/disables/unrecords failed user unit, prints user journal logs, and prints exact `sudo systemctl enable --now` restore command.
+- [x] **ROOT-062:** ~~Detect legacy global PATH precedence and stale shell caches…~~ Covered by `service_stage_path_state` and `migrate-legacy-to-user.sh finish`.
+- [x] **ROOT-063:** ~~Validate route counts, UUIDs, private file modes and config/credential hashes…~~ Mode-600/ownership/UUID checks enforced by `migrate-legacy-to-user.sh cutover` and `libexec/run-tunnel.sh`; zero Cloudflare/DNS mutations.
+- [ ] **ROOT-064:** Migrate the maintainer's active tunnels (`corterecorte.shop`, `devmakers.space`, `homelaberson.space`, `raincity.digital`) one at a time using `migrate-legacy-to-user.sh`; record connectivity, logout/reboot, process count, memory and CPU results, then discard the script.
 
 ### Phase I — Unit and regression verification
 
