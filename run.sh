@@ -22,7 +22,9 @@ source "$SCRIPT_DIR/lib/zone.sh"
 source "$SCRIPT_DIR/lib/tunnel.sh"
 source "$SCRIPT_DIR/lib/contracts.sh"
 source "$SCRIPT_DIR/lib/health.sh"
+source "$SCRIPT_DIR/lib/zone-remove.sh"
 source "$SCRIPT_DIR/lib/tui-runtime.sh"
+source "$SCRIPT_DIR/lib/upgrade.sh"
 
 # CFTUNNEL-020 user-systemd boundary. Loaded lazily so that legacy commands and
 # offline help/version do not depend on it yet; cli-update is the first consumer.
@@ -60,7 +62,8 @@ Commands:
   tui           Launch the installed production TUI (bundled runtime)
   log           Query local structured activity events
   version       Show the cftunnel version and exit
-  cli-update    Update the managed cloudflared to the latest version (no sudo)
+  upgrade       Update cftunnel itself to the latest release
+  cloudflared-update  Update the managed cloudflared to the latest version (no sudo)
   zone          Manage persistent default zone and authentication
 
 Zone commands:
@@ -69,6 +72,9 @@ Zone commands:
   zone current        Show the current default zone
   zone unset          Clear the default zone
   zone login          Authenticate and bind a credential to the active zone
+  zone remove <domain>  Delete a zone: tunnels, DNS, units, files, credentials
+                      [--plan] previews it, otherwise type the zone name to
+                      confirm, [--yes] skips only the confirmation
 
   You can also use: cftunnel --zone <name> --persist
 
@@ -78,7 +84,8 @@ Examples:
   cftunnel --zone example.com list
   cftunnel add --hostname ssh.example.com --type ssh --service ssh://localhost:22 --name ssh-config --zone example.com
   cftunnel --version
-  cftunnel cli-update
+  cftunnel upgrade
+  cftunnel cloudflared-update
 
   # Zone workflow
   cftunnel zone use example.com
@@ -204,6 +211,10 @@ case "$cmd" in
 version | --version)
 	[[ $# -eq 0 ]] || die "'$cmd' does not accept arguments"
 	print_cftunnel_version
+	exit 0
+	;;
+upgrade)
+	op_upgrade "$@"
 	exit 0
 	;;
 	esac
@@ -351,9 +362,14 @@ emit_operation_event() {
 	fi
 	[[ "$cmd" == "add" && "$ADD_PLAN" == true ]] && return 0
 	[[ "$cmd" == "hostname" && "$REMOVE_PLAN" == true ]] && return 0
+	# A plan is only a preview and an aborted confirmation changed nothing.
+	[[ "$operation" == "zone.remove" && "$ZONE_REMOVE_PLAN" == true ]] && return 0
+	[[ "$operation" == "zone.remove" && "$ZONE_REMOVE_ABORTED" == true ]] && return 0
 	if [[ "$status" -ne 0 ]]; then event_level=error; outcome="failed (exit $status)"; fi
 	local args=(log write --type activity --level "$event_level" --message "cftunnel $operation $outcome" --operation "$operation")
-	[[ -z "$ZONE" ]] || args+=(--zone "$ZONE")
+	local event_zone="$ZONE"
+	[[ "$operation" != "zone.remove" || -z "${ZONE_REMOVE_TARGET:-}" ]] || event_zone="$ZONE_REMOVE_TARGET"
+	[[ -z "$event_zone" ]] || args+=(--zone "$event_zone")
 	local event_hostname="${TUNNEL_HOSTNAME:-${REMOVE_HOSTNAME:-}}"
 	[[ -z "$event_hostname" ]] || args+=(--hostname "$event_hostname")
 	if ! "$SCRIPT_DIR/run.sh" "${args[@]}" >/dev/null 2>&1; then
@@ -431,7 +447,7 @@ health)
 	json_enabled || die "health requires --output json"
 	op_health
 	;;
-cli-update)
+cloudflared-update)
 	load_service_boundary
 	op_cli_update
 	;;

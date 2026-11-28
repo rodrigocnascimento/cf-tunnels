@@ -7,7 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.18.1] - 2026-10-08
+## [0.20.0] - 2026-10-19
+
+### Added
+- `cftunnel zone remove <domain>`, which removes a zone completely: its tunnels
+  and their matching DNS records in Cloudflare, its systemd units, its local
+  credential/YAML files, the zone directory, and the persisted default-zone
+  pointer when it targets that zone. `--plan` previews the complete inventory
+  with no side effects; `--yes` skips only the typed confirmation. The
+  destructive command requires the canonical zone name as an argument and never
+  infers it from `--zone` or the default pointer. Remote deletion fails closed:
+  the first failure stops the run and preserves that tunnel's local files for a
+  safe re-run, and the zone directory and pointer are removed only after every
+  tunnel is gone. DNS records are deleted only when `CF_API_TOKEN` is available
+  and only when both the record name and the `<uuid>.cfargotunnel.com` content
+  match the removed zone's tunnels; otherwise they are listed for manual
+  removal.
+- The terminal dashboard exposes zone removal with `D` on the active Scope: it
+  shows the plan (tunnels, units, files, DNS records, warnings), requires the
+  exact zone name to be typed, then hands off to the CLI with `--yes`.
+
+### Changed
+- `cftunnel zone remove` is no longer an alias of `cftunnel zone unset`.
+  `zone unset` and `zone clear` still clear only the persisted default-zone
+  pointer.
+
+## [0.19.1] - 2026-10-17
+
+### Fixed
+- The terminal dashboard no longer ignores the hostname-removal key silently.
+  Pressing `x` on a tunnel whose local configuration has no hostnames now says
+  so instead of leaving the view unchanged, and the DETAILS pane states that the
+  tunnel has no local hostnames. Removal for tunnels that do have hostnames is
+  unchanged. Cloudflare DNS records are still never deleted by cftunnel.
+
+## [0.19.0] - 2026-10-17
+
+### Added
+- `cftunnel upgrade`, which updates cftunnel itself. It reuses the release
+  installer to download, verify and install the latest published release and
+  replace the current installation, then reports the version it is now running.
+
+### Changed
+- Renamed `cftunnel cli-update` to `cftunnel cloudflared-update`, so the command
+  name states which component it updates. Updating cftunnel itself is now a
+  separate command, `cftunnel upgrade`.
+
+## [0.18.1] - 2026-10-17
 
 ### Changed
 - Added a terminal dashboard demo with explicitly labeled sample
@@ -16,6 +62,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   planning/removal, health observations, and persistent activity logs.
 
 ### Fixed
+- `cftunnel add` no longer fails with a misleading `credentials not found` when
+  the derived tunnel name (`<base-domain>-<type>`) already belongs to a tunnel
+  created on another host. It detects the cross-host conflict, offers a
+  host-scoped name (`<derived>-<server-hostname>`), uses that name automatically
+  under `--yes`, and prints an explicit `--name` command when the suggested name
+  is also taken. The existing tunnel is never reused or modified.
+- `cftunnel add` no longer leaves an orphaned tunnel behind when the DNS step
+  fails. It checks hostname ownership before creating anything (when `dig`/`host`
+  are available) and, if the ingress/DNS step fails after this run created the
+  tunnel, removes that tunnel plus the YAML and credential the run wrote. A
+  tunnel that already existed is never touched.
+- The installer now warns (without failing) when `dig`/`host` are missing, since
+  they power DNS verification in `add` and the DNS checks in `health`.
 - Release bootstrap cleanup no longer references an expired local variable,
   preventing a successful installation from exiting with an error.
 - Regular-user installation makes cloudflared available at the systemd

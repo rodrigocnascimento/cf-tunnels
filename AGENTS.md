@@ -11,7 +11,7 @@ Bash CLI for managing Cloudflare Tunnels with per-tunnel systemd services and a 
 - **SSH diagnostics:** `cf-ssh-diagnose.zsh`
 - **User documentation:** [GitHub Wiki](https://github.com/rodrigocnascimento/cf-tunnels/wiki)
 - **Repository overview:** `README.md` (visitor card only; keep it concise)
-- **Design specs:** `spec/tdd-tunnel-hardening-code-quality-CFTUNNEL-001.md`, `spec/tdd-zone-isolation-CFTUNNEL-002.md`, `spec/tdd-modular-refactor-CFTUNNEL-003.md`, `spec/tdd-critical-bug-fixes-CFTUNNEL-004.md`, `spec/tdd-local-zone-ingress-listing-CFTUNNEL-005.md`, `spec/tdd-version-command-CFTUNNEL-006.md`, `spec/tdd-safe-zone-registration-certificate-binding-CFTUNNEL-007.md`, `spec/tdd-fail-closed-cloudflare-api-probes-CFTUNNEL-008.md`, `spec/tdd-uuid-locale-collation-gap-CFTUNNEL-009.md`, `spec/tdd-tui-integration-contract-CFTUNNEL-010.md` (design only, not implemented), `spec/tdd-remotely-managed-tunnels-exploration-CFTUNNEL-011.md` (exploratory, not decided), `spec/tdd-cftunnel-backup-CFTUNNEL-012.md` (proposed, not started)
+- **Design specs:** `spec/tdd-tunnel-hardening-code-quality-CFTUNNEL-001.md`, `spec/tdd-zone-isolation-CFTUNNEL-002.md`, `spec/tdd-modular-refactor-CFTUNNEL-003.md`, `spec/tdd-critical-bug-fixes-CFTUNNEL-004.md`, `spec/tdd-local-zone-ingress-listing-CFTUNNEL-005.md`, `spec/tdd-version-command-CFTUNNEL-006.md`, `spec/tdd-safe-zone-registration-certificate-binding-CFTUNNEL-007.md`, `spec/tdd-fail-closed-cloudflare-api-probes-CFTUNNEL-008.md`, `spec/tdd-uuid-locale-collation-gap-CFTUNNEL-009.md`, `spec/tdd-tui-integration-contract-CFTUNNEL-010.md` (design only, not implemented), `spec/tdd-remotely-managed-tunnels-exploration-CFTUNNEL-011.md` (exploratory, not decided), `spec/tdd-cftunnel-backup-CFTUNNEL-012.md` (proposed, not started), `spec/tdd-cross-host-tunnel-name-conflict-CFTUNNEL-021.md`, `spec/tdd-upgrade-and-cloudflared-update-CFTUNNEL-022.md`, `spec/tdd-tui-hostname-removal-feedback-CFTUNNEL-023.md`, `spec/tdd-zone-removal-CFTUNNEL-024.md`
 
 ## Project Type
 
@@ -41,7 +41,7 @@ invoke systemd directly. Core verification is manual +
 ## Verification & Testing
 
 - Syntax check: `bash -n run.sh`
-- Test suite: `cd tests && ./run.sh` (functions, zones, credential transactions and binding, safe removal, fail-closed remote discovery, local listing, parser, version reporting, YAML, logging, service readiness/hardening probes, and installer regressions)
+- Test suite: `cd tests && ./run.sh` (functions, zones, credential transactions and binding, safe removal, zone removal/teardown, fail-closed remote discovery, local listing, parser, version reporting, YAML, logging, service readiness/hardening probes, upgrade/update, and installer regressions)
 - Test suite with full output: `cd tests && ./run.sh --verbose`
 - The user-service socket fixtures in `tests/test_service.sh` require Python 3
   for verification only; Python is not a shipped runtime dependency.
@@ -64,6 +64,7 @@ invoke systemd directly. Core verification is manual +
 - **Zone isolation:** `--zone <name>` stores configs under `~/.cloudflared/zones/<domain>/`
 - **Persistent default zone:** stored canonically in mode-`600` `~/.cloudflared/.default_zone`; every persistence path first creates the matching zone directory
 - **Unit naming:** `cloudflared@${zone-slug}_${name}.service` (or `cloudflared@${name}.service` without zone). `_` is the zone separator to avoid parsing conflicts with hyphens in names.
+- **Zone removal:** `lib/zone-remove.sh` owns `zone remove <domain>` (plan, typed confirmation, teardown); `cloudflared_for_zone()` in `lib/cloudflared.sh` runs remote calls with the target zone's own certificate instead of borrowing the active zone's credential.
 
 ## Critical Conventions (Easy to Miss)
 
@@ -78,9 +79,13 @@ invoke systemd directly. Core verification is manual +
 - **Isolated login and root preservation** — run `cloudflared tunnel login` with a mode-`700` temporary `HOME`, clean it on every exit/signal path, and verify the real root `~/.cloudflared/cert.pem` was not created, removed, or changed even when login returns non-zero.
 - **Recoverable credential replacement** — stage and secure both credential files, publish a durable private transaction containing the previous pair before changing either live file, and retire it only after both replacements succeed. Recover a published transaction before credential use; retain it if recovery is incomplete so the next command can retry. Never replace only one side intentionally.
 - **Hostname containment** — with an active zone, accept only the apex, valid DNS subdomains, or `*` as the complete leftmost label. Reject malformed and cross-zone hostnames before sudo or external/file side effects.
-- **Fail-closed tunnel discovery** — `add` must distinguish a successful empty exact-name response from DNS, network, authentication, API, or JSON failure. Validate remote UUIDs before forming paths; never create on uncertain discovery, and never continue to YAML/DNS/systemd after an uncertain create result.
+- **Fail-closed tunnel discovery** — `add` must distinguish a successful empty exact-name response from DNS, network, authentication, API, or JSON failure. Validate remote UUIDs before forming paths; never create on uncertain discovery, and never continue to YAML/DNS/systemd after an uncertain create result. A discovered tunnel with no local credential belongs to another host: never reuse it, offer a host-scoped name (`<derived>-<server-hostname>`), and fail closed if that name is also taken.
+- **Fail-closed hostname ownership and rollback** — before `sudo` and before any create, `op_add_dns_preflight` fails closed only when `dig`/`host` positively prove the hostname resolves to a *different* tunnel's `<uuid>.cfargotunnel.com`; missing tooling, `--no-dns` and non-tunnel/ proxied records fall through. When the ingress/DNS step fails after this run created the tunnel, `rollback_created_add` deletes that tunnel and removes the YAML and `<UUID>.json` written by the run, and never touches a pre-existing tunnel. A propagation timeout or decline after the CNAME exists is reported without rollback.
+- **`dig`/`host` are optional** — they power DNS verification in `add` and `health` only. `install.sh` warns (never fails) when both are missing, naming the distro package.
 - **Fail-closed removal** — verify active-zone credential binding before stopping a service, and never delete local YAML/UUID credentials when Cloudflare tunnel deletion fails.
+- **Zone removal never infers its target** — `zone remove <domain>` requires the canonical domain as an argument, never the active `--zone` or `.default_zone`, and deletes a DNS record only when both its name and its `<uuid>.cfargotunnel.com` content match that zone's tunnels. It stops at the first remote failure, preserving that tunnel's local files, and removes the zone directory and default pointer only after every tunnel is gone.
 - **`slugify()`** — transforms names only for systemd unit compatibility (lowercase, special chars → hyphens, no leading/trailing hyphens).
+- **TUI never fails silently** — a dashboard key press must either start its flow or explain in the view why it cannot proceed (no selected tunnel, no local hostnames). Never leave an operator with an unchanged screen and no message.
 - **Application version** — `cftunnel version` and `cftunnel --version` read the root `VERSION` file. Keep their dispatch before zone loading and dependency checks so they remain offline and side-effect-free.
 
 ## DNS Resolution (3-Tier Fallback)
@@ -97,12 +102,14 @@ If no `dig`/`host`, the `cfargotunnel.com` check is skipped gracefully; DNS stil
 1. Validate flags (`--hostname`, `--type`, `--service`, type/protocol match)
 2. Derive tunnel name from domain+type if `--name` not given and show the confirmation preview
 3. Perform a read-only exact-name discovery; stop on request, JSON, ambiguity, or UUID failure
-4. Obtain sudo authorization, then create only after a successful empty discovery
-5. Reuse the validated discovery/create UUID and locate its credential JSON
-6. Write YAML (quoted values, `chmod 600`)
-7. Validate ingress via `cloudflared tunnel --config $YAML ingress validate`
-8. DNS check → create CNAME route → wait up to 30s for propagation (`--no-dns` skips all DNS steps)
-9. Enable & start systemd service
+4. If discovery finds a tunnel whose credential is not local (created on another host), offer a host-scoped name `<derived>-<server-hostname>`; never reuse the foreign tunnel. `--yes` uses the suggested name automatically and announces it; an unresolvable conflict fails closed with an explicit `--name` command. This runs before sudo.
+5. Best-effort DNS ownership preflight (before sudo): refuse to continue when `dig`/`host` prove the hostname already points to a different tunnel; otherwise fall through.
+6. Obtain sudo authorization, then create only after a successful empty discovery
+7. Reuse the validated discovery/create UUID and locate its credential JSON
+8. Write YAML (quoted values, `chmod 600`)
+9. Validate ingress, then create the CNAME route. If this fails and this run created the tunnel, roll back that tunnel plus the YAML/credential the run wrote; a pre-existing tunnel is never deleted.
+10. Wait up to 30s for propagation (no rollback here: the route already exists). `--no-dns` skips all DNS steps.
+11. Enable & start systemd service
 
 ## Flags & Behavior
 
@@ -110,17 +117,19 @@ If no `dig`/`host`, the `cfargotunnel.com` check is skipped gracefully; DNS stil
 - `--zone <name>` — operates inside an isolated zone directory.
 - `--persist` — combined with `--zone`, saves it as the default persistent zone.
 - `zone login` — authenticates in an isolated home, validates the token, performs a suppressed read-only authentication probe, and transactionally installs `cert.pem` plus `zone.json`.
-- `cli-update` — atomically updates the *managed* `cloudflared` copy through the
-  user-systemd publication boundary (`lib/service-update.sh`). It requires an
+- `cloudflared-update` — atomically updates the *managed* `cloudflared` copy through the
+  user-systemd publication boundary (`lib/service-update.sh`) (renamed from `cli-update`, which no longer exists). It requires an
   installed user record with a managed dependency, refuses root and borrowed
   dependencies, never restarts running units (it reports pending restarts) and
   never reloads the user manager. The legacy sudo-based update was removed.
+- `upgrade` — updates cftunnel itself. It reuses `install-cftunnel.sh` to download, verify and install the latest release and replace the current installation, then reports the version now in use. It is dispatched before zone loading and dependency checks, so it stays usable with a broken local state.
 - `version` / `--version` — reports the cftunnel application version from `VERSION`; it does not report or update `cloudflared`.
 - `list` — reads hostname routes only from zone YAML files. An active zone scans that zone; no active zone scans all `zones/*/*.yml`. Root-level YAML and the Cloudflare API are not used.
+- `zone remove <domain>` — removes a zone completely: its tunnels and matching DNS records (when `CF_API_TOKEN` is usable), its `cloudflared@<domain>_<name>.service` units, its local files and directory, and the default pointer when it targets that zone. The domain is mandatory and canonical; the target is never inferred from `--zone` or `.default_zone`. `--plan` previews the inventory locally with no sudo, network, or mutation; `--yes` skips only the typed-name confirmation. It fails closed: the first remote failure stops the run and keeps that tunnel's local files, and the directory/pointer are removed only after every tunnel is gone. This is not `zone unset`/`zone clear`, which only clear the persisted default pointer.
 
 ## Dependency Update Behavior
 
-Normal commands do not perform an automatic dependency-version probe. The old probe used an authenticated account tunnel listing, discarded failures, and could duplicate operational API errors. Use `cftunnel cli-update` explicitly. `list` and application version reporting remain fully local and offline-capable.
+Normal commands do not perform an automatic dependency-version probe. The old probe used an authenticated account tunnel listing, discarded failures, and could duplicate operational API errors. Use `cftunnel cloudflared-update` explicitly to update the `cloudflared` dependency, and `cftunnel upgrade` to update cftunnel itself. `list` and application version reporting remain fully local and offline-capable.
 
 ## Security Hardening in Systemd Template
 

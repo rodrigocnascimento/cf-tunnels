@@ -92,11 +92,13 @@ TEST_FILES=(
 	"$SCRIPT_DIR/test_service_transaction.sh"
 	"$SCRIPT_DIR/test_service_launcher.sh"
 	"$SCRIPT_DIR/test_add_remote_failures.sh"
+	"$SCRIPT_DIR/test_zone_remove.sh"
 	"$SCRIPT_DIR/test_parser.sh"
 	"$SCRIPT_DIR/test_version.sh"
 	"$SCRIPT_DIR/test_installer.sh"
 	"$SCRIPT_DIR/test_install.sh"
 	"$SCRIPT_DIR/test_update.sh"
+	"$SCRIPT_DIR/test_upgrade.sh"
 	"$SCRIPT_DIR/test_yaml.sh"
 )
 
@@ -110,7 +112,7 @@ echo
 echo "Phase 1: Smoke Tests"
 echo "────────────────────"
 
-for script in run.sh install.sh install-cftunnel.sh uninstall.sh lib/*.sh libexec/*.sh packages/tui/scripts/build-runtime.sh tests/test_service.sh tests/test_service_transaction.sh tests/test_service_launcher.sh tests/test_service_probe.sh tests/test_service_readiness.sh tests/test_service_install_stage.sh tests/test_install.sh tests/test_update.sh tests/user-systemd/*.sh; do
+for script in run.sh install.sh install-cftunnel.sh uninstall.sh lib/*.sh libexec/*.sh packages/tui/scripts/build-runtime.sh tests/test_service.sh tests/test_service_transaction.sh tests/test_service_launcher.sh tests/test_service_probe.sh tests/test_service_readiness.sh tests/test_service_install_stage.sh tests/test_install.sh tests/test_update.sh tests/test_upgrade.sh tests/test_zone_remove.sh tests/user-systemd/*.sh; do
 	if bash -n "$PROJECT_DIR/$script"; then
 		_pass "syntax: $script"
 	else
@@ -149,7 +151,7 @@ echo
 echo "Phase 3: Integration Tests"
 echo "──────────────────────────"
 
-for file in test_zones.sh test_zone_credentials.sh test_list.sh test_contracts.sh test_service.sh test_service_transaction.sh test_service_launcher.sh test_service_probe.sh test_service_readiness.sh test_service_install_stage.sh test_install.sh test_update.sh test_add_remote_failures.sh test_yaml.sh; do
+for file in test_zones.sh test_zone_credentials.sh test_list.sh test_contracts.sh test_service.sh test_service_transaction.sh test_service_launcher.sh test_service_probe.sh test_service_readiness.sh test_service_install_stage.sh test_install.sh test_update.sh test_add_remote_failures.sh test_zone_remove.sh test_upgrade.sh test_yaml.sh; do
 	file_path="$SCRIPT_DIR/$file"
 	echo "  → $file"
 	for func in $(grep -oE '^test_[a-zA-Z0-9_]+' "$file_path"); do
