@@ -75,13 +75,14 @@ test_instance_unit_with_zone() {
 
 test_ensure_unit_enabled_enables_boot_start() {
 	local side_effect_log="$HOME/systemctl.log"
-	sudo() { printf '%s\n' "$*" >> "$side_effect_log"; }
+	service_user_command() { printf 'systemctl --user %s\n' "$*" >> "$side_effect_log"; }
+	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 99; }
 	ensure_unit_enabled "cloudflared@example.service"
-	assert_eq "systemctl enable cloudflared@example.service" "$(cat "$side_effect_log")" "unit enable operation"
+	assert_eq "systemctl --user enable -- cloudflared@example.service" "$(cat "$side_effect_log")" "user unit enable operation"
 }
 
 test_ensure_unit_enabled_propagates_failure() {
-	sudo() { return 1; }
+	service_user_command() { return 1; }
 	local rc=0
 	ensure_unit_enabled "cloudflared@example.service" || rc=$?
 	assert_ne "0" "$rc" "enable failure must propagate"

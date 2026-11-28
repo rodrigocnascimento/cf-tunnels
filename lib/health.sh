@@ -40,7 +40,7 @@ health_entry_json() {
 	name="$(basename "$yaml" .yml)"
 	raw_uuid="$(tunnel_uuid_from_yaml "$yaml")"
 	uuid="$(validate_tunnel_uuid "$raw_uuid" 2>/dev/null || true)"
-	unit="cloudflared@${zone_name}_${name}.service"
+	unit="$(service_unit_for "$zone_name" "$name" 2>/dev/null || printf 'cloudflared@%s_%s.service' "$zone_name" "$name")"
 	status="$(systemd_unit_status "$unit")"
 	boot_state="$(systemd_unit_boot_state "$unit")"
 	config_mode="$(file_mode_or_null "$yaml")"
@@ -90,31 +90,34 @@ health_entry_json() {
 					mode: (if $credential_mode == "" then null else $credential_mode end)
 				}
 			},
-			systemd: {source: "systemd", status: $status, boot_state: $boot_state},
+			systemd: {manager: "user", source: "systemd", status: $status, boot_state: $boot_state},
 			routes: $routes
 		}'
 }
 
 op_health() {
 	need jq
-	local entries=()
-	local yaml
+	local entries=() boot_states=()
+	local yaml entry
 	while IFS= read -r -d '' yaml; do
 		if [[ -n "${NAME:-}" && "$(basename "$yaml" .yml)" != "$NAME" ]]; then
 			continue
 		fi
-		entries+=("$(health_entry_json "$yaml")")
+		entry="$(health_entry_json "$yaml")"
+		entries+=("$entry")
+		boot_states+=("$(jq -r '.systemd.boot_state // ""' <<< "$entry")")
 	done < <(list_yaml_files)
 
 	if [[ -n "${NAME:-}" && ${#entries[@]} -eq 0 ]]; then
 		die "no local tunnel configuration found for '$NAME'"
 	fi
 
-	local tunnels scope_zone data
+	local tunnels scope_zone data warnings='[]'
 	if [[ ${#entries[@]} -eq 0 ]]; then
 		tunnels='[]'
 	else
 		tunnels="$(printf '%s\n' "${entries[@]}" | jq -cs '.')"
+		warnings="$(service_ops_boot_warnings_json "${boot_states[@]}")"
 	fi
 	scope_zone="$(json_nullable_string "${ZONE:-}")"
 	data="$(jq -cn \
@@ -122,5 +125,5 @@ op_health() {
 		--argjson scope_zone "$scope_zone" \
 		--argjson tunnels "$tunnels" \
 		'{scope_zone: $scope_zone, checked_at: $checked_at, tunnels: $tunnels}')"
-	json_success "tunnel.health" "$data"
+	json_success "tunnel.health" "$data" "$warnings"
 }

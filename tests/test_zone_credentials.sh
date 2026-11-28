@@ -576,9 +576,10 @@ test_zone_remove_preserves_local_files_when_binding_or_remote_delete_fails() {
 			make_fake_cloudflared
 			ZONE="example.com"
 			NAME="demo"
-			ensure_template() { return 0; }
+			service_ops_require_stop_readiness() { printf 'stop-readiness %s\n' "$*" >> "$sudo_log"; return 0; }
+			service_ops_stop_and_disable_unit() { printf 'stop-unit %s\n' "$*" >> "$sudo_log"; return 0; }
 			sudo_log="$HOME/sudo.log"
-			sudo() { printf '%s\n' "$*" >> "$sudo_log"; return 0; }
+			sudo() { printf 'sudo %s\n' "$*" >> "$sudo_log"; return 99; }
 
 			mkdir -p "$HOME/.cloudflared/zones/example.com"
 			write_test_token "$HOME/.cloudflared/zones/example.com/cert.pem"
