@@ -11,7 +11,8 @@ export type Tunnel = {
 	name: string;
 	uuid: string | null;
 	unit: string;
-	status: "active" | "enabled" | "inactive" | "failed" | "unavailable";
+	manager?: "user";
+	status: "active" | "enabled" | "inactive" | "failed" | "unavailable" | "not-found" | "unknown";
 	boot_state: string;
 	config: {yaml: {present: boolean; mode: string | null}; credential: {present: boolean; mode: string | null}; issues: string[]};
 	routes: Array<{hostname: string; service: string}>;
@@ -42,10 +43,12 @@ export type ZoneRemovalPlan = {
 	credential: {state: Zone["credential"]["state"]};
 	default_zone: {current: string | null; will_clear: boolean};
 	dns: {mode: "automatic" | "manual"; token_present: boolean; records: Array<{hostname: string; content: string}>};
-	privilege: {sudo_required: boolean};
+	service_manager?: "user";
+	privilege: {sudo_required: false};
 	warnings: string[];
 };
 export type ZoneUse = {zone: string; persisted: true; directory_created: boolean};
+export type ServicePrerequisites = {user_manager: boolean; linger: boolean; owned_template: boolean};
 export type HostnamePlan = {
 	zone: string | null;
 	hostname: string;
@@ -59,7 +62,9 @@ export type HostnamePlan = {
 	restart_required: boolean;
 	origin_tls: {server_name: string | null; verify: boolean; configured: boolean};
 	dns: {mode: "automatic"};
-	privilege: {sudo_required: true};
+	service_manager?: "user";
+	prerequisites?: ServicePrerequisites;
+	privilege: {sudo_required: false};
 };
 export type HostnameRemovalPlan = {
 	zone: string;
@@ -68,7 +73,26 @@ export type HostnameRemovalPlan = {
 	yaml: string;
 	remaining_hostname_count: number;
 	dns: {action: "unchanged"; reason: string};
-	privilege: {sudo_required: true};
+	service_manager?: "user";
+	prerequisites?: ServicePrerequisites;
+	privilege: {sudo_required: false};
+};
+export type ServiceCheckData = {
+	manager: "user";
+	ready: boolean;
+	reason: string;
+	blockers: string[];
+	checked_at: string;
+	checks: {
+		user_manager: boolean | null;
+		linger: boolean | null;
+		template: boolean | null;
+		launcher: boolean | null;
+		cloudflared: boolean | null;
+		hardening: boolean | null;
+		journal: boolean | null;
+		legacy_conflict: boolean | null;
+	};
 };
 export type ActivityLogEvent = {
 	schema_version: 1;
@@ -86,9 +110,9 @@ export type Health = {
 		name: string;
 		unit: string;
 		config: {mode: string | null; uuid: string | null; credential: {present: boolean; mode: string | null}};
-		systemd: {source: "systemd"; status: string; boot_state: string};
+		systemd: {manager?: "user"; source: "systemd"; status: string; boot_state: string};
 		routes: Array<{hostname: string; service: string; dns: {result: string | null; checked_at: string}}>
 	}>;
 };
 
-export type CapabilityData = {application_version: string; operations: Record<string, unknown>};
+export type CapabilityData = {application_version: string; service_manager?: "user"; privilege_escalation?: false; operations: Record<string, unknown>};
