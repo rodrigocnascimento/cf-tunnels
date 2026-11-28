@@ -24,6 +24,17 @@ source "$SCRIPT_DIR/lib/contracts.sh"
 source "$SCRIPT_DIR/lib/health.sh"
 source "$SCRIPT_DIR/lib/tui-runtime.sh"
 
+# CFTUNNEL-020 user-systemd boundary. Loaded lazily so that legacy commands and
+# offline help/version do not depend on it yet; cli-update is the first consumer.
+load_service_boundary() {
+	source "$SCRIPT_DIR/lib/service.sh"
+	source "$SCRIPT_DIR/lib/service-install.sh"
+	source "$SCRIPT_DIR/lib/service-launcher.sh"
+	source "$SCRIPT_DIR/lib/service-transaction.sh"
+	source "$SCRIPT_DIR/lib/service-install-stage.sh"
+	source "$SCRIPT_DIR/lib/service-update.sh"
+}
+
 # ===== Help text =============================================================
 print_usage() {
 	cat <<USAGE
@@ -49,7 +60,7 @@ Commands:
   tui           Launch the installed production TUI (bundled runtime)
   log           Query local structured activity events
   version       Show the cftunnel version and exit
-  cli-update    Update the cloudflared dependency to the latest version
+  cli-update    Update the managed cloudflared to the latest version (no sudo)
   zone          Manage persistent default zone and authentication
 
 Zone commands:
@@ -420,7 +431,10 @@ health)
 	json_enabled || die "health requires --output json"
 	op_health
 	;;
-cli-update) update_cloudflared ;;
+cli-update)
+	load_service_boundary
+	op_cli_update
+	;;
 zone) op_zone "$@" ;;
 -h | --help | "") print_usage ;;
 *)
