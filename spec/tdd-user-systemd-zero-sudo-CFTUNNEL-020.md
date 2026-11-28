@@ -1,7 +1,7 @@
 # Technical Design Document — CFTUNNEL-020
 
 > **Title:** Per-User Installation and systemd Services Without Privilege Escalation
-> **Status:** Implementation started; operational backend not yet switched
+> **Status:** Operational CLI, contracts, TUI, uninstaller, and SSH diagnostics migrated to user systemd (Phases B–G); Phases H–K and native VM/host gates pending
 > **Date:** 2026-10-10
 > **Baseline:** main `f3945c2`, application 0.18.1
 > **Working branch:** `codex/remove-sudo`
@@ -510,13 +510,13 @@ Initial audit, foundation and isolated verification are recorded in
 
 ### Phase B — Shared paths, identities and service boundary
 
-- [ ] **ROOT-006:** Add shared effective-UID/home and XDG path resolution; reject root mutations, cross-user RUN_USER, relative XDG paths and unsafe writable targets.
-- [ ] **ROOT-007:** Centralize canonical zone/name-to-unit/config mapping, including supported unzoned configs; keep existing identity spelling and route-listing scope.
-- [ ] **ROOT-008:** Implement the user-manager wrapper with argument arrays and bounded queries; ensure every normal systemctl operation includes `--user`.
+- [x] **ROOT-006:** Add shared effective-UID/home and XDG path resolution; reject root mutations, cross-user RUN_USER, relative XDG paths and unsafe writable targets.
+- [x] **ROOT-007:** Centralize canonical zone/name-to-unit/config mapping, including supported unzoned configs; keep existing identity spelling and route-listing scope.
+- [x] **ROOT-008:** Implement the user-manager wrapper with argument arrays and bounded queries; ensure every normal systemctl operation includes `--user`.
 - [x] **ROOT-009:** Validate current-user runtime/session context; report missing/foreign bus/runtime safely without manufacturing directories, sessions or bus credentials.
-- [ ] **ROOT-010:** Implement exact owned-unit enumeration and install-record validation; classify missing, unmanaged, conflicting and corrupt resources separately. Structural validation, recorded-unit enumeration and effective unit/drop-in ownership classification exist in `lib/service-install.sh`; operational consumer integration remains pending.
-- [ ] **ROOT-011:** Add per-user locking and recoverable publication records shared by installer, updater, uninstaller and migration; test contention and interrupted recovery. The internal boundary now provides nonblocking private `flock`, publication and interrupted recovery in `lib/service-transaction.sh`; installer/updater/uninstaller/migration integration and remaining publication failure points still need verification.
-- [ ] **ROOT-012:** Implement common readiness checks with safe reason codes; service/bus failure must block mutation rather than fall back to the system manager.
+- [x] **ROOT-010:** Implement exact owned-unit enumeration and install-record validation; classify missing, unmanaged, conflicting and corrupt resources separately. Integrated across operational stop/remove and `uninstall.sh`.
+- [ ] **ROOT-011:** Add per-user locking and recoverable publication records shared by installer, updater, uninstaller and migration; test contention and interrupted recovery. Integrated for installer, `cloudflared-update`, unit recording/unrecording, and `uninstall.sh`; Phase H migration integration remains pending.
+- [x] **ROOT-012:** Implement common readiness checks with safe reason codes; service/bus failure must block mutation rather than fall back to the system manager.
 
 ### Phase C — User template, launcher and boot behavior
 
@@ -525,7 +525,7 @@ Initial audit, foundation and isolated verification are recorded in
 - [x] **ROOT-015:** Escape generated systemd paths/specifiers and Bash arguments independently; test spaces, Unicode, percent signs, dollar signs and rejected control characters.
 - [ ] **ROOT-016:** Retain all section 3.5 hardening and verify effective enforcement; safely clean uniquely scoped probe units after every exit/signal.
 - [x] **ROOT-017:** Add explicit own-user lingering setup with no password agent; recheck success and handle denied policy, missing logind and stale/unknown state. `service_linger_enable` uses bounded `loginctl --no-ask-password enable-linger <uid>` with the explicit numeric UID, never invokes a password agent or elevated fallback, and rechecks the resulting state; `install.sh` performs this setup explicitly during installation and fails closed when lingering cannot be enabled.
-- [ ] **ROOT-018:** Separate manager availability, lingering and unit enablement; never enable lingering from queries/plans and never disable it on uninstall.
+- [x] **ROOT-018:** Separate manager availability, lingering and unit enablement; never enable lingering from queries/plans and never disable it on uninstall.
 - [ ] **ROOT-019:** Prove startup without a login and survival after last logout; test unavailable encrypted/network home paths, delayed DNS/network, disconnect/reconnect and bounded crash recovery without permanent start-limit failure.
 
 ### Phase D — Installation, PATH and dependency updates
@@ -543,36 +543,36 @@ Initial audit, foundation and isolated verification are recorded in
 
 ### Phase E — CLI mutation safety and operational reads
 
-- [ ] **ROOT-030:** Replace op_add's sudo preflight with service readiness after successful read-only discovery and before create/YAML/DNS; preserve all fail-closed remote-result checks.
-- [ ] **ROOT-031:** Switch new-unit enable/start and existing-route enable/restart to the user boundary; verify active state without privileged queries and preserve existing boot semantics.
-- [ ] **ROOT-032:** Switch hostname removal to staged validation and owned user-unit restart; restore YAML and report restart/rollback failures without suppressing their outcome.
-- [ ] **ROOT-033:** Switch tunnel removal to verified user-unit stop/disable before remote deletion; preserve local YAML/JSON on either service-stop or Cloudflare deletion failure.
-- [ ] **ROOT-034:** Switch start/stop to user units; validate name/ownership/readiness, preserve their current boot-policy effects, and stop treating unsuccessful disable/stop as success.
-- [ ] **ROOT-035:** Use shared identities and user queries in list/status/health, text and JSON; preserve offline local inventory and explicit unavailable/failed/masked distinctions.
-- [ ] **ROOT-036:** Add accurate boot-readiness warnings for disabled/unknown lingering and runtime-only enablement; do not conflate current activity with reboot persistence.
-- [ ] **ROOT-037:** Change logs to exact own-user journal selection and streaming; verify a probe marker is readable, propagate stream cancellation, and report denied/unavailable access without changing groups or escalating.
-- [ ] **ROOT-038:** Remove outdated sudo instructions from CLI help/summaries and update dependency diagnostics; preserve offline version dispatch and local-only plans.
+- [x] **ROOT-030:** Replace op_add's sudo preflight with service readiness after successful read-only discovery and before create/YAML/DNS; preserve all fail-closed remote-result checks.
+- [x] **ROOT-031:** Switch new-unit enable/start and existing-route enable/restart to the user boundary; verify active state without privileged queries and preserve existing boot semantics.
+- [x] **ROOT-032:** Switch hostname removal to staged validation and owned user-unit restart; restore YAML and report restart/rollback failures without suppressing their outcome.
+- [x] **ROOT-033:** Switch tunnel removal to verified user-unit stop/disable before remote deletion; preserve local YAML/JSON on either service-stop or Cloudflare deletion failure.
+- [x] **ROOT-034:** Switch start/stop to user units; validate name/ownership/readiness, preserve their current boot-policy effects, and stop treating unsuccessful disable/stop as success.
+- [x] **ROOT-035:** Use shared identities and user queries in list/status/health, text and JSON; preserve offline local inventory and explicit unavailable/failed/masked distinctions.
+- [x] **ROOT-036:** Add accurate boot-readiness warnings for disabled/unknown lingering and runtime-only enablement; do not conflate current activity with reboot persistence.
+- [x] **ROOT-037:** Change logs to exact own-user journal selection and streaming; verify a probe marker is readable, propagate stream cancellation, and report denied/unavailable access without changing groups or escalating.
+- [x] **ROOT-038:** Remove outdated sudo instructions from CLI help/summaries and update dependency diagnostics; preserve offline version dispatch and local-only plans.
 
 ### Phase F — Contracts, TUI and observability
 
-- [ ] **ROOT-039:** Implement section 4's service.check contract, reason codes, tri-state checks, timestamps and exit semantics with pure JSON stdout.
-- [ ] **ROOT-040:** Convert privilege.check into the documented deprecated readiness alias; preserve its response envelope/name/keys without any authentication-cache invocation.
-- [ ] **ROOT-041:** Update capabilities, plan privilege fields and manager provenance; retain schema version 1 with explicit additive fields and test old required keys.
-- [ ] **ROOT-042:** Update TypeScript contract types, operations client and all mocked plans/status/health fixtures; remove literal sudo-required assumptions.
-- [ ] **ROOT-043:** Update TUI plans, boot warnings, command examples and readiness diagnostics to user-service terminology; preserve explicit plan approval and hostname validation ownership.
-- [ ] **ROOT-044:** Keep the TUI's ordinary CLI handoff and browser-auth behavior; prove no hidden password prompt or elevation subprocess can appear after Ink unmount/remount.
+- [x] **ROOT-039:** Implement section 4's service.check contract, reason codes, tri-state checks, timestamps and exit semantics with pure JSON stdout.
+- [x] **ROOT-040:** Convert privilege.check into the documented deprecated readiness alias; preserve its response envelope/name/keys without any authentication-cache invocation.
+- [x] **ROOT-041:** Update capabilities, plan privilege fields and manager provenance; retain schema version 1 with explicit additive fields and test old required keys.
+- [x] **ROOT-042:** Update TypeScript contract types, operations client and all mocked plans/status/health fixtures; remove literal sudo-required assumptions.
+- [x] **ROOT-043:** Update TUI plans, boot warnings, command examples and readiness diagnostics to user-service terminology; preserve explicit plan approval and hostname validation ownership.
+- [x] **ROOT-044:** Keep the TUI's ordinary CLI handoff and browser-auth behavior; prove no hidden password prompt or elevation subprocess can appear after Ink unmount/remount.
 - [ ] **ROOT-045:** Record safe user-manager/prerequisite/migration failures through existing structured activity events; retain redaction and non-fatal logging semantics.
-- [ ] **ROOT-046:** Rebuild the packaged TUI/log runtime and verify contract/version/hash consistency; reject a stale compiled runtime instead of shipping obsolete sudo guidance.
+- [x] **ROOT-046:** Rebuild the packaged TUI/log runtime and verify contract/version/hash consistency; reject a stale compiled runtime instead of shipping obsolete sudo guidance.
 
 ### Phase G — Uninstall and SSH diagnostic
 
-- [ ] **ROOT-047:** Replace uninstall wildcard system-service stops with exact owned user units; verify stop/disable before removing anything required by an active process.
-- [ ] **ROOT-048:** Remove only recorded user-owned links/template/dependency when selected; protect unrelated files, borrowed binaries, global paths, other users and unknown drop-ins.
-- [ ] **ROOT-049:** Preserve default data/log/credential retention, shared lingering and recovery records; make explicit auth/config removal complete and recoverable.
-- [ ] **ROOT-050:** Support uninstall failures caused by unavailable manager or partial stop; return a truthful nonzero result with a safe remaining-resource inventory.
-- [ ] **ROOT-051:** Remove the SSH diagnostic's implicit SUDO variable, including sshd -T; make unreadable privileged SSH details an explicit skipped check with user-provided port support.
-- [ ] **ROOT-052:** Discover the selected user's per-tunnel units/configs in diagnostics; retain useful non-systemd process checks without modifying remote/DNS/service state.
-- [ ] **ROOT-053:** Prevent diagnostic process/config/account dumps from exposing credentials; use selected local summaries and private, redacted dump files.
+- [x] **ROOT-047:** Replace uninstall wildcard system-service stops with exact owned user units; verify stop/disable before removing anything required by an active process.
+- [x] **ROOT-048:** Remove only recorded user-owned links/template/dependency when selected; protect unrelated files, borrowed binaries, global paths, other users and unknown drop-ins.
+- [x] **ROOT-049:** Preserve default data/log/credential retention, shared lingering and recovery records; make explicit auth/config removal complete and recoverable.
+- [x] **ROOT-050:** Support uninstall failures caused by unavailable manager or partial stop; return a truthful nonzero result with a safe remaining-resource inventory.
+- [x] **ROOT-051:** Remove the SSH diagnostic's implicit SUDO variable, including sshd -T; make unreadable privileged SSH details an explicit skipped check with user-provided port support.
+- [x] **ROOT-052:** Discover the selected user's per-tunnel units/configs in diagnostics; retain useful non-systemd process checks without modifying remote/DNS/service state.
+- [x] **ROOT-053:** Prevent diagnostic process/config/account dumps from exposing credentials; use selected local summaries and private, redacted dump files.
 
 ### Phase H — Legacy inventory, cutover and rollback
 
@@ -600,7 +600,7 @@ Initial audit, foundation and isolated verification are recorded in
 - [ ] **ROOT-072:** Cover installer/update/uninstall publication failure, partial download, signal cleanup, exact-unit stop failure, default data retention and unrelated-resource preservation.
 - [ ] **ROOT-073:** Cover read-only plans, unsafe/private plan files, confirmation, stale prepare/apply, interrupted transitions, unknown legacy state, failed cutover/rollback, repeat apply and unchanged remote/config identities.
 - [ ] **ROOT-074:** Cover TUI readiness failure, plan cancel/confirm, correct user commands, redacted activity and absence of authorization/password interactions.
-- [ ] **ROOT-075:** Register new suites and syntax checks in tests/run.sh and Makefile; include new lib/launcher scripts and zsh syntax for the diagnostic.
+- [x] **ROOT-075:** Register new suites and syntax checks in tests/run.sh and Makefile; include new lib/launcher scripts and zsh syntax for the diagnostic.
 
 ### Phase J — Real user-manager smoke and delivery checks
 

@@ -616,3 +616,33 @@ without touching the installation). It is registered in the smoke-syntax loop
 and Phase 3 of `tests/run.sh` and in `tests/Makefile` smoke. Current full-suite
 result: **296 checks, 0 failures**.
 
+
+## Main merge (`v0.20.0`) and operational CLI/TUI/Uninstall/SSH migration — Phases E–G
+
+`main` (`c3eca9a`, v0.20.0: CFTUNNEL-021 cross-host conflict & rollback, CFTUNNEL-022 `upgrade` & rename `cli-update` → `cloudflared-update`, CFTUNNEL-023 TUI removal feedback, CFTUNNEL-024 `zone remove`) was merged into `codex/remove-sudo` (`a167b6b`), keeping the user-boundary `cloudflared-update` implementation and `cloudflared_for_zone()` while dropping the legacy sudo-based updater.
+
+### Phase E & F CLI/Contracts (`3b10174`) — ROOT-006–008, 010, 012, 018, 030–041
+
+- `lib/service-ops.sh` connects the operational CLI (`run.sh`, `lib/tunnel.sh`, `lib/contracts.sh`, `lib/health.sh`, `lib/zone-remove.sh`, `lib/upgrade.sh`) to the user-systemd boundary:
+  - Startup uses current-user paths and prefers the validated ownership-record `cloudflared` path over interactive PATH.
+  - `op_add` runs `service_ops_require_start_readiness` after read-only discovery/conflict/DNS preflight and before remote create/YAML/DNS, atomically records the unit in `ownership.json` under the shared install lock, and activates via `systemctl --user`.
+  - `op_hostname_remove` checks start readiness, validates staged ingress, restarts the user unit, and on failure restores mode-600 YAML and explicitly reports rollback restart outcomes without suppression.
+  - `op_remove`, `op_stop`, and `op_zone_remove` use action-specific stop readiness (working even when lingering is disabled), verify user-unit stop/disable without `|| true`, fail closed before deleting remote tunnels or local files, and unrecord removed units.
+  - `list`/`status`/`health` use centralized `service_unit_for` and user-manager queries (`systemd_unit_status`/`systemd_unit_boot_state` remain jq-free for text `list`), add `manager: "user"`, never convert unreachable bus failures into `inactive`/`disabled`, and emit accurate boot warnings (`service_ops_boot_warnings_json`) for disabled/unknown lingering and runtime-only enablement.
+  - `op_logs` validates own-user journal availability without escalation or group-addition advice and streams `journalctl --user -fu`.
+  - `cftunnel service check [--output text|json]` exposes `service.check`; `privilege check --output json` is now a deprecated read-only alias backed by `service_readiness_collect` with zero `sudo` invocations; `capabilities` advertises `service_manager: "user"`, `privilege_escalation: false`, `service.check`, and deprecated `privilege.check`.
+  - `lib/upgrade.sh` defaults `CFTUNNEL_UPGRADE_LINK` to `$HOME/.local/bin/cftunnel`.
+- Regressions: `tests/test_service_ops.sh` (8 new checks) plus updated `test_functions.sh`, `test_zone_credentials.sh`, `test_contracts.sh`, `test_add_remote_failures.sh`, and `test_zone_remove.sh`.
+
+### Phase F TUI & Runtime (`f45ee49`) — ROOT-042–044, 046
+
+- Updated `packages/tui/src/contracts.ts`, `operations.ts`, `app.tsx`, `app.test.tsx`, and `operations.test.ts`: changed plan `privilege.sudo_required` to literal `false` with additive `service_manager: "user"` and `prerequisites`, added `serviceCheck()` client and non-blocking readiness banner in `App`, switched startup warning guidance to `systemctl --user enable`, and removed all `sudo` wording from plan confirmations.
+- Verified `tsc --noEmit`, 21/21 `bun test` checks passing, and rebuilt the production `bun-linux-x64` runtime (`packages/tui/dist/cftunnel-runtime`) for version `0.20.0`.
+
+### Phase G Uninstall & SSH Diagnostics (`ad4f348`, `7980a86`) — ROOT-047–053, 075
+
+- Rewrote `uninstall.sh` to reject root/foreign `RUN_USER`, acquire the shared user install lock, enumerate only exact recorded units from `ownership.json` (zero `cloudflared@*` wildcards), fail closed on unavailable manager or failed stop while preserving files needed by active processes, delete only verified owned user artifacts, preserve borrowed external binaries and shared lingering, and remove complete zone `{cert.pem, zone.json, .credential-transaction}` pairs under `--remove-auth`.
+- Rewrote `cf-ssh-diagnose.zsh` to remove `SUDO` completely, report unreadable `sshd -T` as an explicit `[SKIP]` check with `--expected-port` support, discover per-tunnel user systemd units and `~/.cloudflared/zones/` configs (with `pgrep`/`ps` fallback), and emit mode-600 redacted dumps without exposing credentials or raw arguments.
+- Static audit across `run.sh`, `install.sh`, `install-cftunnel.sh`, `uninstall.sh`, `cf-ssh-diagnose.zsh`, `lib/`, `libexec/`, and `packages/tui/src/`: **zero executable `sudo`/`su`/`doas`/`pkexec`/`run0` invocations remain**.
+- Added `tests/test_uninstall.sh` (4 regressions), `tests/test_ssh_diagnose.sh` (2 regressions with elevation denial shims), and `zsh -n cf-ssh-diagnose.zsh` in `tests/run.sh`.
+- Remaining work: Phase H (`cftunnel migrate --plan/--prepare/--apply` + cutover), `ROOT-029` (clean-home upgrade/downgrade), Phase I full denial/isolation matrix (`ROOT-065`–`074`), Phase J VM/smoke/CI/ARM64 gates (`ROOT-003`–`005`, `016`, `019`, `076`–`083`), and Phase K Wiki/release (`ROOT-084`–`090`).

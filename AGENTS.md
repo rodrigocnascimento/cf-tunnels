@@ -17,9 +17,12 @@ Bash CLI for managing Cloudflare Tunnels with per-tunnel systemd services and a 
 
 - **Architecture migration in progress:** `spec/tdd-user-systemd-zero-sudo-CFTUNNEL-020.md`
   tracks the per-user installation/systemd migration and its implementation
-  checklist. Initial audit/probe evidence is in
-  `spec/evidence-user-systemd-CFTUNNEL-020.md`. The operational backend has not
-  switched; the current architecture below still applies.
+  checklist. Evidence is in `spec/evidence-user-systemd-CFTUNNEL-020.md`.
+  Phases B–G (shared boundary, launcher, installer, `cloudflared-update`,
+  operational CLI, `service check`, contracts, TUI, `uninstall.sh`, and
+  `cf-ssh-diagnose.zsh`) are implemented on the user systemd backend with zero
+  `sudo` invocations; Phase H (`cftunnel migrate`), VM/host gates, and Wiki/release
+  handoff remain pending.
 
 The hardened management core is Bash. The operational TUI lives in
 `packages/tui/` and uses Ink + React/TypeScript on Bun; it is a separate
@@ -60,7 +63,7 @@ invoke systemd directly. Core verification is manual +
 ## Architecture
 
 - **One tunnel = one YAML** in `~/.cloudflared/zones/<domain>/<name>.yml`
-- **Systemd template:** the CFTUNNEL-020 `install.sh` writes the *user* template at `$XDG_CONFIG_HOME/systemd/user/cloudflared@.service` (default `~/.config/systemd/user/`); the un-migrated legacy CLI boundary still manages `/etc/systemd/system/cloudflared@.service` system units until CFTUNNEL-020 Phases E–G land.
+- **Systemd template:** per-user template at `$XDG_CONFIG_HOME/systemd/user/cloudflared@.service` (default `~/.config/systemd/user/`), invoking packaged `libexec/run-tunnel.sh` via `systemctl --user` (zero `sudo`).
 - **Zone isolation:** `--zone <name>` stores configs under `~/.cloudflared/zones/<domain>/`
 - **Persistent default zone:** stored canonically in mode-`600` `~/.cloudflared/.default_zone`; every persistence path first creates the matching zone directory
 - **Unit naming:** `cloudflared@${zone-slug}_${name}.service` (or `cloudflared@${name}.service` without zone). `_` is the zone separator to avoid parsing conflicts with hyphens in names.
@@ -155,7 +158,8 @@ The `install.sh` template includes these directives (do not remove):
 - Readiness and effective-hardening regressions live in `tests/test_service_probe.sh` and `tests/test_service_readiness.sh`. The probe caches mode-600, context-bound evidence and is revalidated, never re-run, by read-only commands; results are tri-state (`supported`/`unsupported`/`unknown`) and `unknown` never passes. These modules are internal foundations and are not yet sourced by `run.sh` or surfaced as `service check`.
 - `lib/service-install-stage.sh` is the installation staging boundary for `ROOT-020`–`026`: it validates a cloudflared candidate (managed copy into a mode-600 content-addressed payload, or a validated borrowed reference), performs a bounded read-only legacy inventory, reports PATH/resolution state, and assembles a private candidate record (`service_stage_candidate`) with preserved units/artifacts for `service_install_publish`. A managed→borrowed downgrade fails closed (`dependency_adoption_required`). Regressions live in `tests/test_service_install_stage.sh`.
 - `install.sh` and `install-cftunnel.sh` are now user-only consumers of that boundary: they reject root, resolve user paths, refuse when `service_stage_legacy_state` reports a legacy global install, require an available user manager, run explicit own-user `service_linger_enable`, recover any interrupted publication, verify the bundled runtime, stage the dependency/candidate, back up user-owned conflicts under `--force`, and publish transactionally before a conditional `systemctl --user daemon-reload`. They still write no `/etc`/`/usr/local` path and no sudo path. Regressions live in `tests/test_install.sh`. The effective-hardening pre-publish gate is deliberately deferred to the Phase F `service check` surface, and `run.sh`/`lib/tunnel.sh`/`uninstall.sh` still use the legacy system backend.
-- `lib/service-update.sh` (`op_cli_update`, ROOT-027/028) is the first operational consumer of the boundary: it is atomic, lock-protected and recoverable, requires a validated record with a `managed` dependency, preserves every artifact except the binary (template/pointers/link), performs no `daemon-reload`, and reports active units that need an explicit restart without restarting them. `run.sh` loads the boundary lazily via `load_service_boundary` for `cli-update` only; regressions live in `tests/test_update.sh`.
+- `lib/service-update.sh` (`op_cli_update`, dispatched by `cloudflared-update`, ROOT-027/028) is atomic, lock-protected and recoverable, requires a validated record with a `managed` dependency, preserves every artifact except the binary (template/pointers/link), performs no `daemon-reload`, and reports active units that need an explicit restart without restarting them; regressions live in `tests/test_update.sh`.
+- `lib/service-ops.sh` wires the operational CLI (`run.sh`, `lib/tunnel.sh`, `lib/contracts.sh`, `lib/health.sh`, `lib/zone-remove.sh`, `lib/upgrade.sh`) and `uninstall.sh` to the user systemd boundary (`systemctl --user`, `service check`, deprecated `privilege check` alias, unit registration in `ownership.json`, boot-readiness warnings, and own-user `journalctl --user`); regressions live in `tests/test_service_ops.sh`, `tests/test_uninstall.sh`, and `tests/test_ssh_diagnose.sh`.
 
 ## When Modifying Scripts
 
