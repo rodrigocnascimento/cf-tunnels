@@ -573,3 +573,46 @@ parsing. The suite runs the new file in the smoke-syntax loop and Phase 3, and
 `tests/Makefile` smoke includes it. The full shell suite passed **289 checks, 0
 failures**; `bash -n` and `make smoke` passed.
 
+## cli-update rewired to the publication boundary — ROOT-027, -028
+
+The third block-3 increment replaces the legacy, sudo-based `update_cloudflared`
+(`lib/cloudflared.sh`, which wrote `/usr/local/bin/cloudflared`) with
+`op_cli_update` in the new `lib/service-update.sh`. The legacy function and its
+only caller were removed; `run.sh` now loads the user-systemd boundary lazily
+(`load_service_boundary`) and dispatches `cli-update) op_cli_update`.
+
+Order in `op_cli_update`: reject root → `need` jq, sha256sum, stat, mktemp and
+require curl/wget → `service_resolve_paths` → require a validated ownership
+record → require `dependency.ownership == managed` (a borrowed reference refuses
+with its path) → `service_install_recover` → download the latest cloudflared for
+the host architecture into a private mode-700 work directory (five bounded
+attempts; empty/partial/failed downloads are always removed) →
+`service_stage_dependency_managed` validates the executable and re-derives its
+content-addressed digest → if the digest equals the recorded managed artifact,
+report "already the latest" and publish nothing → otherwise
+`service_stage_candidate` reuses the record's `install_kind`, `active_target`,
+`application_version` and `runtime_version` with `no-link` (so the template,
+`current` pointer and entry link are preserved; only the binary changes) and
+`service_install_publish` performs the atomic, lock-protected publication.
+
+- Recovery and lock handling: `service_install_recover` before staging, and the
+  shared user lock is held by `service_install_publish`. A live binary that was
+  modified out-of-band fails closed (`modified_artifact`); a missing one is
+  recreated.
+- Running units are left untouched: the running cloudflared processes keep their
+  executable. `service_update_report_restarts` lists every currently-active owned
+  unit with the exact `systemctl --user restart <unit>` command and never
+  restarts anything. `systemctl show --property=ActiveState` distinguishes
+  inactive (skipped) from an unqueryable manager (`unknown`, reported, never
+  treated as absence).
+- No daemon reload: a cli-update is binary-only and reloads nothing; the
+  installer already reloads the user manager only when the template hash changed.
+
+Verification: `tests/test_update.sh` adds 7 regressions (atomic binary
+replacement preserving template/pointers/link; no-op when already latest;
+borrowed-dependency refusal; missing-record refusal; pending-restart reporting
+for an active unit; tolerable unqueryable manager; partial-download rejection
+without touching the installation). It is registered in the smoke-syntax loop
+and Phase 3 of `tests/run.sh` and in `tests/Makefile` smoke. Current full-suite
+result: **296 checks, 0 failures**.
+

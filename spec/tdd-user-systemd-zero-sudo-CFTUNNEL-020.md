@@ -403,6 +403,14 @@ than imposing a Python install dependency; (2) the operational CLI
 (`run.sh`, `lib/tunnel.sh`, `uninstall.sh`) still uses the legacy system scope
 until Phases E–G land, so this branch is not yet a shippable replacement.
 
+`cftunnel cli-update` is the first operational reader/writer switched to this
+boundary. `run.sh` lazily loads the boundary (`load_service_boundary`) only for
+that command, so offline version/help and the legacy commands do not yet depend
+on it. The update is atomic and recoverable through the same publication lock,
+never escalates privileges, never restarts running units and never reloads the
+manager. It fails closed on a legacy host (no ownership record) and on a
+borrowed dependency until Phases E–G migrate that host.
+
 ### 5.2 Ownership-aware removal
 
 Never stop every `cloudflared@*` instance indiscriminately. Enumerate exact
@@ -529,8 +537,8 @@ Initial audit, foundation and isolated verification are recorded in
 - [x] **ROOT-024:** Redefine and test --skip-cloudflared, --skip-symlink, --force and source/release reinstall semantics; track managed versus borrowed dependency ownership. Managed versus borrowed ownership is derived from artifact presence; a managed→borrowed downgrade fails closed with `dependency_adoption_required`; `--skip-symlink` omits a fresh entry link but preserves an existing one on reinstall; `--force` moves a conflicting *user-owned* file to a private `install/replaced/` backup (root-owned/global conflicts always refuse and it never bypasses the transaction).
 - [x] **ROOT-025:** Detect a legacy global cftunnel/template/service without overwriting it; route the operator to explicit migration and prevent duplicate connectors. `install.sh` runs the bounded read-only `service_stage_legacy_state` inventory and refuses to install while a global link, `$CFTUNNEL_SERVICE_GLOBAL_TEMPLATE` or `cloudflared@*.service` unit is present, printing the inventory and migration guidance; nothing is written, disabled or auto-migrated.
 - [x] **ROOT-026:** Check CLI/dependency PATH resolution after installation; provide precise shell refresh/PATH guidance without modifying startup files or system-wide PATH. `install.sh` emits the `service_stage_path_state` guidance (add the owned bin directory to `PATH`, reorder a foreign resolution, or open a new shell); it never edits startup files or a system-wide PATH.
-- [ ] **ROOT-027:** Make cli-update an atomic owned-binary operation with recovery and lock handling; leave running instances unchanged and report pending restarts.
-- [ ] **ROOT-028:** Define template/dependency update effects on running units; require explicit restarts and avoid unnecessary/repeated daemon reloads.
+- [x] **ROOT-027:** Make cli-update an atomic owned-binary operation with recovery and lock handling; leave running instances unchanged and report pending restarts. `lib/service-update.sh` (`op_cli_update`) rejects root, resolves user paths, requires a validated record whose dependency is `managed` (borrowed references refuse), runs `service_install_recover`, downloads into a private mode-700 work directory with bounded attempts and partial-download rejection, stages a managed dependency and candidate (reusing the existing record's kind/target/version and `no-link` so nothing but the binary changes), and publishes through `service_install_publish` (shared lock). Running instances keep their executable until an explicit restart, which is reported and never performed.
+- [x] **ROOT-028:** Define template/dependency update effects on running units; require explicit restarts and avoid unnecessary/repeated daemon reloads. A cli-update is binary-only and performs no `daemon-reload`; the installer reloads the user manager only when the template artifact hash changed. The update reports each currently-active owned unit that needs a restart (`systemctl --user restart <unit>`) and treats an unqueryable manager as `unknown`, never as absence.
 - [ ] **ROOT-029:** Verify empty-home installation and repeated upgrade/downgrade with no sudo, Bun or Node installed in the target environment.
 
 ### Phase E — CLI mutation safety and operational reads

@@ -110,7 +110,11 @@ If no `dig`/`host`, the `cfargotunnel.com` check is skipped gracefully; DNS stil
 - `--zone <name>` — operates inside an isolated zone directory.
 - `--persist` — combined with `--zone`, saves it as the default persistent zone.
 - `zone login` — authenticates in an isolated home, validates the token, performs a suppressed read-only authentication probe, and transactionally installs `cert.pem` plus `zone.json`.
-- `cli-update` — explicitly updates the `cloudflared` binary.
+- `cli-update` — atomically updates the *managed* `cloudflared` copy through the
+  user-systemd publication boundary (`lib/service-update.sh`). It requires an
+  installed user record with a managed dependency, refuses root and borrowed
+  dependencies, never restarts running units (it reports pending restarts) and
+  never reloads the user manager. The legacy sudo-based update was removed.
 - `version` / `--version` — reports the cftunnel application version from `VERSION`; it does not report or update `cloudflared`.
 - `list` — reads hostname routes only from zone YAML files. An active zone scans that zone; no active zone scans all `zones/*/*.yml`. Root-level YAML and the Cloudflare API are not used.
 
@@ -142,6 +146,7 @@ The `install.sh` template includes these directives (do not remove):
 - Readiness and effective-hardening regressions live in `tests/test_service_probe.sh` and `tests/test_service_readiness.sh`. The probe caches mode-600, context-bound evidence and is revalidated, never re-run, by read-only commands; results are tri-state (`supported`/`unsupported`/`unknown`) and `unknown` never passes. These modules are internal foundations and are not yet sourced by `run.sh` or surfaced as `service check`.
 - `lib/service-install-stage.sh` is the installation staging boundary for `ROOT-020`–`026`: it validates a cloudflared candidate (managed copy into a mode-600 content-addressed payload, or a validated borrowed reference), performs a bounded read-only legacy inventory, reports PATH/resolution state, and assembles a private candidate record (`service_stage_candidate`) with preserved units/artifacts for `service_install_publish`. A managed→borrowed downgrade fails closed (`dependency_adoption_required`). Regressions live in `tests/test_service_install_stage.sh`.
 - `install.sh` and `install-cftunnel.sh` are now user-only consumers of that boundary: they reject root, resolve user paths, refuse when `service_stage_legacy_state` reports a legacy global install, require an available user manager, run explicit own-user `service_linger_enable`, recover any interrupted publication, verify the bundled runtime, stage the dependency/candidate, back up user-owned conflicts under `--force`, and publish transactionally before a conditional `systemctl --user daemon-reload`. They still write no `/etc`/`/usr/local` path and no sudo path. Regressions live in `tests/test_install.sh`. The effective-hardening pre-publish gate is deliberately deferred to the Phase F `service check` surface, and `run.sh`/`lib/tunnel.sh`/`uninstall.sh` still use the legacy system backend.
+- `lib/service-update.sh` (`op_cli_update`, ROOT-027/028) is the first operational consumer of the boundary: it is atomic, lock-protected and recoverable, requires a validated record with a `managed` dependency, preserves every artifact except the binary (template/pointers/link), performs no `daemon-reload`, and reports active units that need an explicit restart without restarting them. `run.sh` loads the boundary lazily via `load_service_boundary` for `cli-update` only; regressions live in `tests/test_update.sh`.
 
 ## When Modifying Scripts
 
