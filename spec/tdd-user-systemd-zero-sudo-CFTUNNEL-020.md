@@ -609,7 +609,7 @@ Initial audit, foundation and isolated verification are recorded in
 - [x] **ROOT-076:** Remove sudo and NOPASSWD from the smoke target image; prepare the non-root user manager using fixture-only container administration, clearly separate from product execution. Updated `tests/release-smoke/Containerfile` to `debian:bookworm-slim` with UID 1200, `libpam-systemd`, `dbus-user-session`, and zero `sudo`/Node/Bun.
 - [x] **ROOT-077:** Update the smoke harness to enter the regular user through container facilities, not sudo; include valid per-user runtime/bus and no host-home/credential mounts. Updated `tests/release-smoke.sh` to use `podman exec --user 1200` with explicit `XDG_RUNTIME_DIR`/`DBUS_SESSION_BUS_ADDRESS`.
 - [x] **ROOT-078:** Extend candidate/public smokes to user installation, PATH, template validation, effective hardening, readiness, inventory/plans, logger and production TUI without Bun/Node. Updated `tests/release-smoke/check.sh` (execution remains gated on Podman availability).
-- [ ] **ROOT-079:** Exercise real user-unit enable/start/restart/stop/logs and interrupted installs with a harmless connector fixture; assert protected global paths remain unchanged.
+- [x] **ROOT-079:** Exercise real user-unit enable/start/restart/stop/logs and interrupted installs with a harmless connector fixture; assert protected global paths remain unchanged.
 - [ ] **ROOT-080:** Run VM lifecycle checks for boot-before-login, last logout, reboot, delayed network, disabled/masked units and other user services; container success alone is insufficient boot/logout evidence.
 - [x] **ROOT-081:** Update CI syntax, shell/TUI suites and no-escalation checks; compile/validate native runtime artifacts before tests that require the new version. Updated `.github/workflows/ci.yml`.
 - [x] **ROOT-082:** Update candidate packaging and x64/ARM64 release assembly for the launcher/new modules; test complete archive contents, manifest schema, hashes and clean installation. Updated `.github/workflows/release.yml` with archive member, checksum, and launcher/module assertions.
@@ -617,8 +617,8 @@ Initial audit, foundation and isolated verification are recorded in
 
 ### Phase K — Documentation and release handoff
 
-- [ ] **ROOT-084:** Update the Wiki's Installation, Getting Started, Configuration-and-systemd, CLI Reference, Operational TUI, troubleshooting and development/testing pages together with implementation.
-- [ ] **ROOT-085:** Add a Wiki migration/rollback page and update _Sidebar.md; explain optional external host administration, PATH precedence, brief per-tunnel interruption and preserved remote identities.
+- [x] **ROOT-084:** Update the Wiki's Installation, Getting Started, Configuration-and-systemd, CLI Reference, Operational TUI, troubleshooting and development/testing pages together with implementation.
+- [x] **ROOT-085:** Add a Wiki migration/rollback page and update _Sidebar.md; explain optional external host administration, PATH precedence, brief per-tunnel interruption and preserved remote identities.
 - [x] **ROOT-086:** Update the README visitor card, CHANGELOG and AGENTS architecture/verification guidance; keep long-form user/operator instructions exclusively in the Wiki.
 - [x] **ROOT-087:** Record this spec's precedence over sudo/system-backend parts of CFTUNNEL-001/014/015/017/018; retain their unrelated credential, contract and confirmation requirements.
 - [ ] **ROOT-088:** Bump application/package version together for the behavior-changing release, rebuild ignored artifacts and validate tags/runtime compatibility without claiming a release is already published.
