@@ -40,19 +40,19 @@ jobs:
       - name: Install TUI dependencies
         working-directory: packages/tui
         run: bun install --frozen-lockfile
-      - name: Verify shell CLI and TUI
-        run: |
-          for script in run.sh install.sh uninstall.sh lib/*.sh libexec/*.sh packages/tui/scripts/*.sh; do bash -n "$script"; done
-          ./tests/run.sh
-          cd packages/tui
-          bun run typecheck
-          bun test
       - name: Build standalone runtime
         working-directory: packages/tui
         env:
           CFTUNNEL_BUILD_TARGET: bun-linux-${{ matrix.arch }}
         run: bun run build
-      - name: Assemble release archive
+      - name: Verify shell CLI and TUI
+        run: |
+          for script in run.sh install.sh install-cftunnel.sh uninstall.sh lib/*.sh libexec/*.sh packages/tui/scripts/*.sh; do bash -n "$script"; done
+          ./tests/run.sh
+          cd packages/tui
+          bun run typecheck
+          bun test
+      - name: Assemble and verify release archive
         env:
           ARCH: ${{ matrix.arch }}
         run: |
@@ -63,6 +63,17 @@ jobs:
           archive="$RUNNER_TEMP/cftunnel-linux-$ARCH.tar.gz"
           tar -czf "$archive" -C "$stage" cf-tunnels
           (cd "$RUNNER_TEMP" && sha256sum "cftunnel-linux-$ARCH.tar.gz") > "$archive.sha256"
+          # Verify required user-systemd launcher, modules, checksum, and archive safety
+          entries="$(tar -tzf "$archive")"
+          for required in cf-tunnels/run.sh cf-tunnels/install.sh cf-tunnels/uninstall.sh cf-tunnels/VERSION cf-tunnels/libexec/run-tunnel.sh cf-tunnels/lib/service.sh cf-tunnels/lib/service-ops.sh cf-tunnels/packages/tui/dist/cftunnel-runtime cf-tunnels/packages/tui/dist/cftunnel-runtime.manifest.json; do
+            grep -qxF "$required" <<< "$entries" || { echo "Missing from release archive: $required" >&2; exit 1; }
+          done
+          CFTUNNEL_INSTALLER_LIBRARY_ONLY=true bash -c '
+            set -euo pipefail
+            source ./install-cftunnel.sh
+            verify_release_checksum "$1" "$2" "$3"
+            verify_archive_members "$1"
+          ' _ "$archive" "$archive.sha256" "cftunnel-linux-$ARCH.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: cftunnel-linux-${{ matrix.arch }}

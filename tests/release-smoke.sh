@@ -41,4 +41,18 @@ for attempt in {1..30}; do
 	if podman exec "$task_container" systemctl is-system-running 2>/dev/null | grep -Eq '^(running|degraded)$'; then break; fi
 	sleep 1
 done
-podman exec "$task_container" sudo --login --user node bash /opt/cftunnel-smoke-check.sh
+# Fixture-only container administration: start UID 1200's user manager before
+# entering the unprivileged account. Product execution runs with zero sudo.
+podman exec "$task_container" loginctl enable-linger 1200
+for attempt in {1..30}; do
+	if podman exec --user 1200 --env XDG_RUNTIME_DIR=/run/user/1200 --env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1200/bus \
+		"$task_container" systemctl --user show --property=Version --value >/dev/null 2>&1; then break; fi
+	sleep 1
+done
+podman exec --user 1200 \
+	--env HOME=/home/cftunnel \
+	--env USER=cftunnel \
+	--env LOGNAME=cftunnel \
+	--env XDG_RUNTIME_DIR=/run/user/1200 \
+	--env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1200/bus \
+	"$task_container" bash /opt/cftunnel-smoke-check.sh
