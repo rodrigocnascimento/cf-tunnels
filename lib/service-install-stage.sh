@@ -239,7 +239,15 @@ service_stage_candidate() {
 		{schema_version:1,uid:$uid,install_kind:$kind,active_target:$target,application_version:$app,runtime_version:$runtime,
 		 template:$template,dependency:$dependency,artifacts:$artifacts,units:$units}' > "$candidate" || return 1
 	chmod 600 "$candidate" || return 1
-	if [[ "$old" != null ]] && jq -e 'has("root_paths")' <<< "$old" >/dev/null; then
+	local -a root_inputs=("$CFTUNNEL_SERVICE_HOME" "$CFTUNNEL_SERVICE_BIN_DIR" "$CFTUNNEL_SERVICE_DATA_DIR" "$CFTUNNEL_SERVICE_CONFIG_DIR" "$CFTUNNEL_SERVICE_STATE_DIR" "$target")
+	[[ "$dep_ownership" != borrowed ]] || root_inputs+=("$dep_path")
+	local root_paths=""
+	if root_paths="$(service_root_paths_snapshot "${root_inputs[@]}" 2>/dev/null)"; then
+		local data
+		data="$(jq --argjson rp "$root_paths" '. + {root_paths:$rp}' "$candidate")" || return 1
+		printf '%s\n' "$data" > "$candidate" || return 1
+		chmod 600 "$candidate" || return 1
+	elif [[ "$old" != null ]] && jq -e 'has("root_paths")' <<< "$old" >/dev/null; then
 		local data
 		data="$(jq --argjson rp "$(jq -c .root_paths <<< "$old")" '. + {root_paths:$rp}' "$candidate")" || return 1
 		printf '%s\n' "$data" > "$candidate" || return 1

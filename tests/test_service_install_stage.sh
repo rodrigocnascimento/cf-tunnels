@@ -142,6 +142,7 @@ test_service_stage_candidate_assembles_and_publishes() {
 	assert_eq "$CFTUNNEL_SERVICE_CURRENT/run.sh" "$(readlink "$CFTUNNEL_SERVICE_BIN_DIR/cftunnel")"
 	assert_eq 755 "$(stat -c %a "$CFTUNNEL_SERVICE_BIN_DIR/cloudflared")"
 	assert_eq managed "$(jq -r .dependency.ownership "$(service_install_record_path)")"
+	jq -e '(.root_paths | type == "array") and (.root_paths | length > 0)' "$(service_install_record_path)" >/dev/null || { echo "published record must include root_paths for PrivateUsers" >&2; exit 1; }
 }
 
 test_service_stage_candidate_no_link_omits_or_preserves_entry_link() {
@@ -193,6 +194,7 @@ test_service_stage_candidate_rejects_managed_to_borrowed_downgrade() {
 	candidate="$(service_stage_candidate_path)"
 	if service_stage_candidate "$candidate" "$HOME/payloads" source "$HOME/checkout" 0.18.1 0.18.1 "$dep" link '' >/dev/null 2>&1; then exit 1; fi
 	assert_eq managed "$(jq -r .dependency.ownership "$(service_install_record_path)")"
+	jq -e '(.root_paths | type == "array") and (.root_paths | length > 0)' "$(service_install_record_path)" >/dev/null || { echo "published record must include root_paths for PrivateUsers" >&2; exit 1; }
 }
 
 test_service_stage_candidate_rejects_unsafe_inputs() {
