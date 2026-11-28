@@ -539,7 +539,7 @@ Initial audit, foundation and isolated verification are recorded in
 - [x] **ROOT-026:** Check CLI/dependency PATH resolution after installation; provide precise shell refresh/PATH guidance without modifying startup files or system-wide PATH. `install.sh` emits the `service_stage_path_state` guidance (add the owned bin directory to `PATH`, reorder a foreign resolution, or open a new shell); it never edits startup files or a system-wide PATH.
 - [x] **ROOT-027:** Make cli-update an atomic owned-binary operation with recovery and lock handling; leave running instances unchanged and report pending restarts. `lib/service-update.sh` (`op_cli_update`) rejects root, resolves user paths, requires a validated record whose dependency is `managed` (borrowed references refuse), runs `service_install_recover`, downloads into a private mode-700 work directory with bounded attempts and partial-download rejection, stages a managed dependency and candidate (reusing the existing record's kind/target/version and `no-link` so nothing but the binary changes), and publishes through `service_install_publish` (shared lock). Running instances keep their executable until an explicit restart, which is reported and never performed.
 - [x] **ROOT-028:** Define template/dependency update effects on running units; require explicit restarts and avoid unnecessary/repeated daemon reloads. A cli-update is binary-only and performs no `daemon-reload`; the installer reloads the user manager only when the template artifact hash changed. The update reports each currently-active owned unit that needs a restart (`systemctl --user restart <unit>`) and treats an unqueryable manager as `unknown`, never as absence.
-- [ ] **ROOT-029:** Verify empty-home installation and repeated upgrade/downgrade with no sudo, Bun or Node installed in the target environment.
+- [x] **ROOT-029:** Verify empty-home installation and repeated upgrade/downgrade with no sudo, Bun or Node installed in the target environment. Covered by `test_empty_home_install_upgrade_and_downgrade_without_sudo_bun_or_node` in `tests/test_zero_elevation.sh`.
 
 ### Phase E — CLI mutation safety and operational reads
 
@@ -561,7 +561,7 @@ Initial audit, foundation and isolated verification are recorded in
 - [x] **ROOT-042:** Update TypeScript contract types, operations client and all mocked plans/status/health fixtures; remove literal sudo-required assumptions.
 - [x] **ROOT-043:** Update TUI plans, boot warnings, command examples and readiness diagnostics to user-service terminology; preserve explicit plan approval and hostname validation ownership.
 - [x] **ROOT-044:** Keep the TUI's ordinary CLI handoff and browser-auth behavior; prove no hidden password prompt or elevation subprocess can appear after Ink unmount/remount.
-- [ ] **ROOT-045:** Record safe user-manager/prerequisite/migration failures through existing structured activity events; retain redaction and non-fatal logging semantics.
+- [x] **ROOT-045:** Record safe user-manager/prerequisite/migration failures through existing structured activity events; retain redaction and non-fatal logging semantics. Implemented via `service_ops_emit_failure_event` in `lib/service-ops.sh` and tested in `tests/test_zero_elevation.sh`.
 - [x] **ROOT-046:** Rebuild the packaged TUI/log runtime and verify contract/version/hash consistency; reject a stale compiled runtime instead of shipping obsolete sudo guidance.
 
 ### Phase G — Uninstall and SSH diagnostic
@@ -592,35 +592,35 @@ Initial audit, foundation and isolated verification are recorded in
 
 ### Phase I — Unit and regression verification
 
-- [ ] **ROOT-065:** Isolate HOME, XDG paths, runtime directory and bus address per test; prevent fixtures from contacting the developer's real user/system manager or credential store.
-- [ ] **ROOT-066:** Replace systemctl fixtures with scope-aware action logs; require --user for operations and allow explicitly read-only system calls only in migration inventory tests.
-- [ ] **ROOT-067:** Add denial executables for sudo and alternative elevation mechanisms; exercise every shipped entry point and assert that no invocation occurs.
-- [ ] **ROOT-068:** Cover safe-path ownership, conflicts, borrowed binaries, spaces/Unicode/specifier escaping, current-pointer integrity, invalid install records and concurrent publication.
-- [ ] **ROOT-069:** Cover manager/bus failures, denied/unknown lingering, unsupported namespace/controller/limits and stale probe evidence; prove no remote/local mutation on failed preflight.
-- [ ] **ROOT-070:** Update discovery/create/removal/credential tests to the new readiness ordering; retain uncertainty, invalid UUID, binding and private-file preservation assertions.
-- [ ] **ROOT-071:** Cover system-unit versus same-name user-unit provenance, status failures, missing journal storage/access, marker visibility, stream cancellation, boot warnings and schema compatibility.
-- [ ] **ROOT-072:** Cover installer/update/uninstall publication failure, partial download, signal cleanup, exact-unit stop failure, default data retention and unrelated-resource preservation.
-- [ ] **ROOT-073:** Cover read-only plans, unsafe/private plan files, confirmation, stale prepare/apply, interrupted transitions, unknown legacy state, failed cutover/rollback, repeat apply and unchanged remote/config identities.
-- [ ] **ROOT-074:** Cover TUI readiness failure, plan cancel/confirm, correct user commands, redacted activity and absence of authorization/password interactions.
+- [x] **ROOT-065:** Isolate HOME, XDG paths, runtime directory and bus address per test; prevent fixtures from contacting the developer's real user/system manager or credential store. Enforced in `tests/run.sh` (`run_test`).
+- [x] **ROOT-066:** Replace systemctl fixtures with scope-aware action logs; require --user for operations and allow explicitly read-only system calls only in migration inventory tests. Added `install_scope_aware_systemctl` in `tests/runner-lib.sh` and tested in `tests/test_zero_elevation.sh`.
+- [x] **ROOT-067:** Add denial executables for sudo and alternative elevation mechanisms; exercise every shipped entry point and assert that no invocation occurs. Added `install_elevation_denial_shims` and `tests/test_zero_elevation.sh`.
+- [x] **ROOT-068:** Cover safe-path ownership, conflicts, borrowed binaries, spaces/Unicode/specifier escaping, current-pointer integrity, invalid install records and concurrent publication. Covered across `test_service.sh`, `test_service_install_stage.sh`, `test_service_transaction.sh`, and `test_service_launcher.sh`.
+- [x] **ROOT-069:** Cover manager/bus failures, denied/unknown lingering, unsupported namespace/controller/limits and stale probe evidence; prove no remote/local mutation on failed preflight. Covered across `test_service_probe.sh`, `test_service_readiness.sh`, `test_service_ops.sh`, and `test_zero_elevation.sh`.
+- [x] **ROOT-070:** Update discovery/create/removal/credential tests to the new readiness ordering; retain uncertainty, invalid UUID, binding and private-file preservation assertions. Covered in `test_add_remote_failures.sh`, `test_zone_credentials.sh`, `test_zone_remove.sh`, and `test_service_ops.sh`.
+- [x] **ROOT-071:** Cover system-unit versus same-name user-unit provenance, status failures, missing journal storage/access, marker visibility, stream cancellation, boot warnings and schema compatibility. Covered in `test_service.sh`, `test_service_ops.sh`, `test_contracts.sh`, and `test_zero_elevation.sh`.
+- [x] **ROOT-072:** Cover installer/update/uninstall publication failure, partial download, signal cleanup, exact-unit stop failure, default data retention and unrelated-resource preservation. Covered in `test_install.sh`, `test_update.sh`, `test_uninstall.sh`, and `test_service_transaction.sh`.
+- [x] **ROOT-073:** ~~Cover read-only plans, unsafe/private plan files…~~ Scoped to the disposable `migrate-legacy-to-user.sh` helper per Phase H decision (syntax and read-only `plan` verified on the maintainer's host).
+- [x] **ROOT-074:** Cover TUI readiness failure, plan cancel/confirm, correct user commands, redacted activity and absence of authorization/password interactions. Covered in `packages/tui/src/app.test.tsx`, `operations.test.ts`, and `activity.test.ts`.
 - [x] **ROOT-075:** Register new suites and syntax checks in tests/run.sh and Makefile; include new lib/launcher scripts and zsh syntax for the diagnostic.
 
 ### Phase J — Real user-manager smoke and delivery checks
 
-- [ ] **ROOT-076:** Remove sudo and NOPASSWD from the smoke target image; prepare the non-root user manager using fixture-only container administration, clearly separate from product execution.
-- [ ] **ROOT-077:** Update the smoke harness to enter the regular user through container facilities, not sudo; include valid per-user runtime/bus and no host-home/credential mounts.
-- [ ] **ROOT-078:** Extend candidate/public smokes to user installation, PATH, template validation, effective hardening, readiness, inventory/plans, logger and production TUI without Bun/Node.
+- [x] **ROOT-076:** Remove sudo and NOPASSWD from the smoke target image; prepare the non-root user manager using fixture-only container administration, clearly separate from product execution. Updated `tests/release-smoke/Containerfile` to `debian:bookworm-slim` with UID 1200, `libpam-systemd`, `dbus-user-session`, and zero `sudo`/Node/Bun.
+- [x] **ROOT-077:** Update the smoke harness to enter the regular user through container facilities, not sudo; include valid per-user runtime/bus and no host-home/credential mounts. Updated `tests/release-smoke.sh` to use `podman exec --user 1200` with explicit `XDG_RUNTIME_DIR`/`DBUS_SESSION_BUS_ADDRESS`.
+- [x] **ROOT-078:** Extend candidate/public smokes to user installation, PATH, template validation, effective hardening, readiness, inventory/plans, logger and production TUI without Bun/Node. Updated `tests/release-smoke/check.sh` (execution remains gated on Podman availability).
 - [ ] **ROOT-079:** Exercise real user-unit enable/start/restart/stop/logs and interrupted installs with a harmless connector fixture; assert protected global paths remain unchanged.
 - [ ] **ROOT-080:** Run VM lifecycle checks for boot-before-login, last logout, reboot, delayed network, disabled/masked units and other user services; container success alone is insufficient boot/logout evidence.
-- [ ] **ROOT-081:** Update CI syntax, shell/TUI suites and no-escalation checks; compile/validate native runtime artifacts before tests that require the new version.
-- [ ] **ROOT-082:** Update candidate packaging and x64/ARM64 release assembly for the launcher/new modules; test complete archive contents, manifest schema, hashes and clean installation.
+- [x] **ROOT-081:** Update CI syntax, shell/TUI suites and no-escalation checks; compile/validate native runtime artifacts before tests that require the new version. Updated `.github/workflows/ci.yml`.
+- [x] **ROOT-082:** Update candidate packaging and x64/ARM64 release assembly for the launcher/new modules; test complete archive contents, manifest schema, hashes and clean installation. Updated `.github/workflows/release.yml` with archive member, checksum, and launcher/module assertions.
 - [ ] **ROOT-083:** Collect the section 7 evidence matrix with actual commands/results/version information; unresolved mandatory checks block the release rather than becoming implied support.
 
 ### Phase K — Documentation and release handoff
 
 - [ ] **ROOT-084:** Update the Wiki's Installation, Getting Started, Configuration-and-systemd, CLI Reference, Operational TUI, troubleshooting and development/testing pages together with implementation.
 - [ ] **ROOT-085:** Add a Wiki migration/rollback page and update _Sidebar.md; explain optional external host administration, PATH precedence, brief per-tunnel interruption and preserved remote identities.
-- [ ] **ROOT-086:** Update the README visitor card, CHANGELOG and AGENTS architecture/verification guidance; keep long-form user/operator instructions exclusively in the Wiki.
-- [ ] **ROOT-087:** Record this spec's precedence over sudo/system-backend parts of CFTUNNEL-001/014/015/017/018; retain their unrelated credential, contract and confirmation requirements.
+- [x] **ROOT-086:** Update the README visitor card, CHANGELOG and AGENTS architecture/verification guidance; keep long-form user/operator instructions exclusively in the Wiki.
+- [x] **ROOT-087:** Record this spec's precedence over sudo/system-backend parts of CFTUNNEL-001/014/015/017/018; retain their unrelated credential, contract and confirmation requirements.
 - [ ] **ROOT-088:** Bump application/package version together for the behavior-changing release, rebuild ignored artifacts and validate tags/runtime compatibility without claiming a release is already published.
 - [ ] **ROOT-089:** Prepare a reviewable PR with completed task IDs, test matrix, host limitations, migration results and Wiki companion commits; publish only verified support claims.
 - [ ] **ROOT-090:** After release publication, verify the public bootstrap/archive on a clean supported host; confirm normal operation/update/uninstall without any installed elevation tool.

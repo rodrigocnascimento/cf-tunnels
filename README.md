@@ -32,10 +32,10 @@ Your server connects outward to Cloudflare, so the application does not need a d
 
 ## What makes it different
 
-- **One tunnel, one config, one service** — each tunnel has a private YAML and systemd instance; several hostnames can share a tunnel.
+- **One tunnel, one config, one user service** — each tunnel has a private YAML and per-user `systemd --user` instance; several hostnames can share a tunnel with zero `sudo`.
 - **Zone isolation** — each Cloudflare DNS zone keeps separate configuration and bound management credentials.
 - **Reviewed changes** — preview hostname changes with `--plan`; invalid hostnames and uncertain Cloudflare responses stop before applying changes.
-- **Safe defaults** — private configuration, verified credential binding, recoverable credential refresh, and hardened systemd units.
+- **Safe defaults** — private configuration, verified credential binding, recoverable credential refresh, and hardened per-user systemd units (`NoNewPrivileges`, `PrivateTmp`, `PrivateUsers`, `MemoryMax`).
 - **Automatic routing** — creates the Cloudflare tunnel and DNS route, with `--no-dns` when DNS is managed elsewhere.
 - **Visible state** — local routes, credential readiness, current service state, boot enablement, explicit health observations, and persistent activity logs in the TUI.
 - **Scriptable and local** — JSON inventory contracts and offline route listing; the CLI remains usable alongside the dashboard.
@@ -62,21 +62,23 @@ cftunnel tui
 ```
 
 The installer detects Linux x64/ARM64, downloads the latest release bundle,
-verifies its SHA-256 checksum, and installs it under your user account before
-setting up the system command. Run it as your regular user; it requests sudo
-only for system files. Zone authentication happens explicitly later with
-`cftunnel zone login`. Release bundles include the production TUI and
-activity-log runtime; Bun is not needed on the server. `cftunnel tui-dev` is
-reserved for contributors using a source checkout.
+verifies its SHA-256 checksum, and installs everything inside your own user
+account (`~/.local/bin/`, `~/.local/share/cftunnel/`, and
+`~/.config/systemd/user/cloudflared@.service`) with **zero `sudo`** and no
+writes to `/etc` or `/usr/local`. Run it as your regular user (never as root).
+Zone authentication happens explicitly later with `cftunnel zone login`.
+Release bundles include the production TUI and activity-log runtime; Bun is not
+needed on the server. `cftunnel tui-dev` is reserved for contributors using a
+source checkout.
 
-Replace `example.com` with your active Cloudflare zone and use a listening local origin. Add `--plan` to preview a hostname change without applying it. The [Getting Started guide](https://github.com/rodrigocnascimento/cf-tunnels/wiki/Getting-Started) walks through a test origin, creation, inspection, and cleanup.
+Replace `example.com` with your active Cloudflare zone and use a listening local origin. Add `--plan` to preview a hostname change without applying it. Run `cftunnel service check` to inspect user-manager readiness and lingering. The [Getting Started guide](https://github.com/rodrigocnascimento/cf-tunnels/wiki/Getting-Started) walks through a test origin, creation, inspection, and cleanup.
 
 ## Requirements
 
-- Linux with systemd
-- Bash, `jq`, and `sudo`
+- Linux with a per-user systemd manager (`systemctl --user`) and user lingering enabled for unattended boot
+- Bash, `jq`, `flock`, and GNU `coreutils` (`stat`, `sha256sum`, `sync`) — **no `sudo` required**
 - a Cloudflare account and active DNS zone
-- `cloudflared` (the installer can install it)
+- `cloudflared` (the installer can install a user-managed copy at `~/.local/bin/cloudflared`)
 - `curl` or `wget`, `tar`, and `sha256sum` for the release installer
 - `curl` or `wget` to download `cloudflared` when it is not already installed
 - optional `dig` or `host`; DNS checks fall back to `getent`
