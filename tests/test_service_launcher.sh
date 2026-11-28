@@ -228,3 +228,13 @@ test_service_launcher_namespace_cache_cannot_authorize_foreign_paths_outside_nam
 	[[ -z "${CFTUNNEL_NAMESPACE_ROOT_PATHS:-}" ]]
 	(service_launcher_run example.com_web "$HOME/source") || exit 1
 }
+
+test_service_launcher_accepts_readonly_400_tunnel_credential() {
+	launcher_fixture
+	local path="$HOME/.cloudflared/zones/example.com/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.json"
+	chmod 400 "$path"
+	service_launcher_prepare example.com_web "$HOME/source" || exit 1
+	chmod 440 "$path"
+	launcher_assert_blocked
+	chmod 600 "$path"
+}

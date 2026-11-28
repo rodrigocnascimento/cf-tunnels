@@ -93,8 +93,12 @@ service_launcher_identity() {
 }
 
 service_launcher_credentials() {
-	local path="$1" uuid="$2" data secret size
-	service_install_private_file "$path" || { service_error unsafe_tunnel_credential; return 1; }
+	local path="$1" uuid="$2" data secret size owner_mode
+	service_safe_directory "${path%/*}" >/dev/null || { service_error unsafe_tunnel_credential; return 1; }
+	[[ -f "$path" && ! -L "$path" && "$(stat -c '%h' -- "$path")" == 1 ]] || { service_error unsafe_tunnel_credential; return 1; }
+	owner_mode="$(stat -c '%u:%a' -- "$path")" || { service_error unsafe_tunnel_credential; return 1; }
+	# cloudflared writes tunnel UUID credentials as mode 400; 600 is also private.
+	[[ "$owner_mode" == "$EUID:600" || "$owner_mode" == "$EUID:400" ]] || { service_error unsafe_tunnel_credential; return 1; }
 	data="$(jq -cs 'if length == 1 then .[0] else error("multiple credentials") end' "$path" 2>/dev/null)" || { service_error invalid_tunnel_credential; return 1; }
 	jq -e --arg uuid "$uuid" '
 		type == "object" and (.TunnelID | type == "string" and ascii_downcase == $uuid) and
