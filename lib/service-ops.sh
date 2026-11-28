@@ -81,6 +81,18 @@ service_ops_format_blocker_reason() {
 	esac
 }
 
+# Non-fatal structured activity logging for safe user-manager / prerequisite
+# failures (ROOT-045). Never logs secrets, never blocks the caller, and never
+# pollutes stdout.
+service_ops_emit_failure_event() {
+	local reason="${1:-unknown}" operation="${2:-${cmd:-service}}"
+	[[ -n "${SCRIPT_DIR:-}" && -x "$SCRIPT_DIR/run.sh" ]] || return 0
+	[[ "${CFTUNNEL_SKIP_SERVICE_ACTIVITY:-0}" != "1" ]] || return 0
+	local -a args=(log write --type systemd --level error --message "user-service prerequisite blocked: $reason" --operation "$operation")
+	[[ -z "${ZONE:-}" ]] || args+=(--zone "$ZONE")
+	CFTUNNEL_SKIP_MAIN="" CFTUNNEL_SKIP_SERVICE_ACTIVITY=1 "$SCRIPT_DIR/run.sh" "${args[@]}" >/dev/null 2>&1 || true
+}
+
 # Full startup readiness gate for mutations that create, start, or restart a
 # connector (ROOT-012, ROOT-030, ROOT-032, ROOT-034). Read-only: never enables
 # lingering, never creates probe units, never falls back to system manager.
@@ -94,6 +106,7 @@ service_ops_require_start_readiness() {
 	fi
 	reason="$(jq -r '.reason // "unknown"' <<< "$readiness")"
 	blockers="$(jq -r '.blockers | join(", ")' <<< "$readiness")"
+	service_ops_emit_failure_event "$reason" "${cmd:-service}"
 	echo "error: user systemd service backend is not ready (${reason}): $(service_ops_format_blocker_reason "$reason")" >&2
 	if [[ -n "$blockers" && "$blockers" != "$reason" ]]; then
 		echo "       blockers: $blockers" >&2
@@ -107,10 +120,11 @@ service_ops_require_start_readiness() {
 # such as lingering, hardening probe cache, or a valid replacement binary.
 service_ops_require_stop_readiness() {
 	local unit="${1:-}" record state
-	service_ops_reject_wrong_user || die "$(service_ops_format_blocker_reason wrong_user)"
+	service_ops_reject_wrong_user || { service_ops_emit_failure_event wrong_user "${cmd:-service}"; die "$(service_ops_format_blocker_reason wrong_user)"; }
 	service_validate_unit "$unit" || die "invalid systemd unit identity: '$unit'"
-	service_ops_ensure_paths || die "$(service_ops_format_blocker_reason unsupported_platform)"
+	service_ops_ensure_paths || { service_ops_emit_failure_event unsupported_platform "${cmd:-service}"; die "$(service_ops_format_blocker_reason unsupported_platform)"; }
 	if [[ "$(service_manager_state)" != available ]]; then
+		service_ops_emit_failure_event user_manager_unavailable "${cmd:-service}"
 		die "$(service_ops_format_blocker_reason user_manager_unavailable)"
 	fi
 	record="$(service_install_record_path)" || die "could not resolve installation ownership record path"

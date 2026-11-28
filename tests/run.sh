@@ -50,9 +50,16 @@ run_test() {
 	local output="$tmp_home/output.txt"
 	local exit_code=0
 
-	# Export functions and vars into subshell
+	# Export isolated HOME, XDG roots, runtime dir, and bus into subshell (ROOT-065)
+	chmod 700 "$tmp_home"
 	(
 		export HOME="$tmp_home"
+		export XDG_DATA_HOME="$tmp_home/.local/share"
+		export XDG_CONFIG_HOME="$tmp_home/.config"
+		export XDG_STATE_HOME="$tmp_home/.local/state"
+		export XDG_RUNTIME_DIR="$tmp_home/run"
+		export DBUS_SESSION_BUS_ADDRESS=""
+		unset RUN_USER
 		export PROJECT_DIR="$PROJECT_DIR"
 		export PATH="$SCRIPT_DIR/fixtures:$PATH"
 		export BASH_ENV=""  # prevent .bashrc from interfering
@@ -100,6 +107,7 @@ TEST_FILES=(
 	"$SCRIPT_DIR/test_install.sh"
 	"$SCRIPT_DIR/test_uninstall.sh"
 	"$SCRIPT_DIR/test_ssh_diagnose.sh"
+	"$SCRIPT_DIR/test_zero_elevation.sh"
 	"$SCRIPT_DIR/test_update.sh"
 	"$SCRIPT_DIR/test_upgrade.sh"
 	"$SCRIPT_DIR/test_yaml.sh"
@@ -115,7 +123,7 @@ echo
 echo "Phase 1: Smoke Tests"
 echo "────────────────────"
 
-for script in run.sh install.sh install-cftunnel.sh uninstall.sh lib/*.sh libexec/*.sh packages/tui/scripts/build-runtime.sh tests/test_service.sh tests/test_service_ops.sh tests/test_service_transaction.sh tests/test_service_launcher.sh tests/test_service_probe.sh tests/test_service_readiness.sh tests/test_service_install_stage.sh tests/test_install.sh tests/test_uninstall.sh tests/test_ssh_diagnose.sh tests/test_update.sh tests/test_upgrade.sh tests/test_zone_remove.sh tests/user-systemd/*.sh; do
+for script in run.sh install.sh install-cftunnel.sh uninstall.sh lib/*.sh libexec/*.sh packages/tui/scripts/build-runtime.sh tests/test_service.sh tests/test_service_ops.sh tests/test_service_transaction.sh tests/test_service_launcher.sh tests/test_service_probe.sh tests/test_service_readiness.sh tests/test_service_install_stage.sh tests/test_install.sh tests/test_uninstall.sh tests/test_ssh_diagnose.sh tests/test_zero_elevation.sh tests/test_update.sh tests/test_upgrade.sh tests/test_zone_remove.sh tests/user-systemd/*.sh; do
 	if bash -n "$PROJECT_DIR/$script"; then
 		_pass "syntax: $script"
 	else
@@ -162,7 +170,7 @@ echo
 echo "Phase 3: Integration Tests"
 echo "──────────────────────────"
 
-for file in test_zones.sh test_zone_credentials.sh test_list.sh test_contracts.sh test_service.sh test_service_ops.sh test_service_transaction.sh test_service_launcher.sh test_service_probe.sh test_service_readiness.sh test_service_install_stage.sh test_install.sh test_uninstall.sh test_ssh_diagnose.sh test_update.sh test_add_remote_failures.sh test_zone_remove.sh test_upgrade.sh test_yaml.sh; do
+for file in test_zones.sh test_zone_credentials.sh test_list.sh test_contracts.sh test_service.sh test_service_ops.sh test_service_transaction.sh test_service_launcher.sh test_service_probe.sh test_service_readiness.sh test_service_install_stage.sh test_install.sh test_uninstall.sh test_ssh_diagnose.sh test_zero_elevation.sh test_update.sh test_add_remote_failures.sh test_zone_remove.sh test_upgrade.sh test_yaml.sh; do
 	file_path="$SCRIPT_DIR/$file"
 	echo "  → $file"
 	for func in $(grep -oE '^test_[a-zA-Z0-9_]+' "$file_path"); do

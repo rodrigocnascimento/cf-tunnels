@@ -112,3 +112,48 @@ mock_main() {
 	BASE_DIR="$HOME/.cloudflared"
 	DEFAULT_ZONE_FILE="$HOME/.cloudflared/.default_zone"
 }
+
+# Install denial shims for sudo and alternative elevation tools (ROOT-067).
+install_elevation_denial_shims() {
+	local dir="$1" log="$2" tool
+	mkdir -p "$dir"
+	for tool in sudo su doas pkexec run0; do
+		cat > "$dir/$tool" <<SH
+#!/usr/bin/env bash
+printf '%s %s\n' "$tool" "\$*" >> "$log"
+echo "DENIAL SHIM: elevation tool '$tool' must never be invoked" >&2
+exit 99
+SH
+		chmod 755 "$dir/$tool"
+	done
+}
+
+# Install a scope-aware mock systemctl that logs every call and rejects
+# non---user invocations unless CFTUNNEL_ALLOW_SYSTEM_READ=1 for read-only
+# legacy queries (ROOT-066).
+install_scope_aware_systemctl() {
+	local dir="$1" log="$2"
+	mkdir -p "$dir"
+	cat > "$dir/systemctl" <<SH
+#!/usr/bin/env bash
+printf 'systemctl %s\n' "\$*" >> "$log"
+has_user=0
+for arg in "\$@"; do
+	[[ "\$arg" == "--user" ]] && has_user=1
+done
+if [[ "\$has_user" -eq 0 ]]; then
+	if [[ "\${CFTUNNEL_ALLOW_SYSTEM_READ:-0}" == "1" && ( "\$*" == *"list-unit-files"* || "\$*" == *"show "* ) ]]; then
+		printf 'LoadState=not-found\nActiveState=inactive\nUnitFileState=\n'
+		exit 0
+	fi
+	echo "SCOPE VIOLATION: systemctl invoked without --user: \$*" >&2
+	exit 98
+fi
+case "\$*" in
+*--property=Version*) printf '257-mock\n' ;;
+*show*) printf 'LoadState=loaded\nActiveState=%s\nSubState=running\nUnitFileState=%s\nMainPID=%s\n' "\${MOCK_ACTIVE_STATE:-active}" "\${MOCK_BOOT_STATE:-enabled}" "\${MOCK_MAIN_PID:-1234}" ;;
+esac
+exit 0
+SH
+	chmod 755 "$dir/systemctl"
+}
