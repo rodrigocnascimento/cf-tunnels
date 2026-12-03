@@ -26,6 +26,8 @@ NC='\033[0m'
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+source "$SCRIPT_DIR/lib/common.sh"
+source "$SCRIPT_DIR/lib/zone.sh"
 source "$SCRIPT_DIR/lib/service.sh"
 source "$SCRIPT_DIR/lib/service-install.sh"
 source "$SCRIPT_DIR/lib/service-probe.sh"

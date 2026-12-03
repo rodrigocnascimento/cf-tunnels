@@ -245,3 +245,13 @@ test_install_download_rejects_partial_file() {
 	assert_contains "$(cat "$HOME/download.log")" "failed to download cloudflared after 5 attempts"
 	assert_file_not_exists "$HOME/partial"
 }
+
+test_install_standalone_sources_zone_and_common_for_existing_units() {
+	local out
+	out="$(env -i PATH="/usr/bin:/bin" HOME="$HOME" bash -c '
+		set -euo pipefail
+		CFTUNNEL_INSTALLER_LIBRARY_ONLY=true source "$1/install.sh"
+		service_unit_for example.com web
+	' _ "$PROJECT_DIR")"
+	assert_eq "cloudflared@example.com_web.service" "$out"
+}
