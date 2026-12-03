@@ -1,10 +1,19 @@
-FROM docker.io/library/node:24-bookworm-slim
+FROM docker.io/library/debian:bookworm-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bash ca-certificates curl dbus jq sudo systemd systemd-sysv util-linux \
+    && apt-get install -y --no-install-recommends \
+        bash \
+        ca-certificates \
+        curl \
+        dbus-user-session \
+        jq \
+        libpam-systemd \
+        systemd \
+        systemd-sysv \
+        util-linux \
     && rm -rf /var/lib/apt/lists/* \
-    && printf 'node ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/cftunnel-smoke \
-    && chmod 440 /etc/sudoers.d/cftunnel-smoke
+    && useradd --uid 1200 --create-home --shell /bin/bash cftunnel \
+    && chmod 700 /home/cftunnel
 
 ENV TERM=xterm-256color
 STOPSIGNAL SIGRTMIN+3

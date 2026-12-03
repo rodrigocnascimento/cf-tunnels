@@ -4,6 +4,7 @@
 > **Version:** 0.16.0
 > **Status:** Approved for implementation
 > **Date:** 2026-09-25
+> **Precedence note:** `sudo` plan requirements (`privilege.sudo_required: true`) and system-manager service restarts in this spec are superseded by [`tdd-user-systemd-zero-sudo-CFTUNNEL-020.md`](tdd-user-systemd-zero-sudo-CFTUNNEL-020.md) (`service_manager: "user"`, `privilege.sudo_required: false`, `systemctl --user`). Plan-first approval, HTTPS origin TLS, and hostname containment requirements remain active.
 
 ## Decision
 

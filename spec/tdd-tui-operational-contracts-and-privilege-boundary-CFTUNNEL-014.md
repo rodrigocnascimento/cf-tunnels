@@ -5,6 +5,7 @@
 > **Version:** N/A — proposed design only
 > **Status:** Proposed — no implementation authorized
 > **Date:** 2026-09-24
+> **Precedence note:** Cached-sudo and system-manager privilege requirements in this spec are superseded by [`tdd-user-systemd-zero-sudo-CFTUNNEL-020.md`](tdd-user-systemd-zero-sudo-CFTUNNEL-020.md) (`service.check`, `privilege.sudo_required: false`, deprecated `privilege.check` alias). TUI/CLI separation, JSON envelope v1, validation, and explicit confirmation guarantees remain active.
 
 ---
 

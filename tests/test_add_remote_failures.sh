@@ -199,13 +199,13 @@ test_op_add_discovery_failure_has_no_sudo_or_tunnel_side_effects() {
 		"discovery must precede sudo and local setup"
 }
 
-test_op_add_orders_discovery_then_sudo_then_create() {
+test_op_add_orders_discovery_then_readiness_then_create() {
 	set_valid_add_input
 	local side_effect_log="$HOME/side-effects.log"
 	need() { return 0; }
-	ensure_template() { return 0; }
 	ensure_zone_dir() { printf '%s\n' ensure-zone >> "$side_effect_log"; }
-	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 0; }
+	service_ops_require_start_readiness() { printf 'readiness\n' >> "$side_effect_log"; return 0; }
+	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 99; }
 	cloudflared() {
 		printf 'cloudflared %s\n' "$*" >> "$side_effect_log"
 		case "$*" in
@@ -224,18 +224,22 @@ test_op_add_orders_discovery_then_sudo_then_create() {
 	assert_ne "0" "$rc" "fixture intentionally stops at missing credentials"
 	assert_contains "$output" "credentials not found" "expected post-create stop"
 	assert_eq \
-		$'cloudflared tunnel list --name example-http --output json\nsudo -v\ncloudflared tunnel create --output json example-http\nensure-zone' \
+		$'cloudflared tunnel list --name example-http --output json\nreadiness\ncloudflared tunnel create --output json example-http\nensure-zone' \
 		"$(cat "$side_effect_log")" \
 		"safe add side-effect order"
 }
 
-test_op_add_sudo_failure_stops_before_create() {
+test_op_add_readiness_failure_stops_before_create() {
 	set_valid_add_input
 	local side_effect_log="$HOME/side-effects.log"
 	need() { return 0; }
-	ensure_template() { return 0; }
 	ensure_zone_dir() { printf '%s\n' ensure-zone >> "$side_effect_log"; }
-	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 1; }
+	service_ops_require_start_readiness() {
+		printf 'readiness\n' >> "$side_effect_log"
+		echo "error: user systemd service backend is not ready (linger_required)" >&2
+		return 1
+	}
+	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 99; }
 	cloudflared() {
 		printf 'cloudflared %s\n' "$*" >> "$side_effect_log"
 		printf '%s\n' '[]'
@@ -243,21 +247,22 @@ test_op_add_sudo_failure_stops_before_create() {
 
 	local output rc=0
 	output="$(printf 'y' | op_add 2>&1)" || rc=$?
-	assert_ne "0" "$rc" "sudo failure must stop add"
-	assert_contains "$output" "needs sudo permission" "sudo failure context"
+	assert_ne "0" "$rc" "readiness failure must stop add"
+	assert_contains "$output" "linger_required" "readiness failure context"
 	assert_eq \
-		$'cloudflared tunnel list --name example-http --output json\nsudo -v' \
+		$'cloudflared tunnel list --name example-http --output json\nreadiness' \
 		"$(cat "$side_effect_log")" \
-		"sudo failure must precede create and local setup"
+		"readiness failure must precede create and local setup"
 }
 
 test_op_add_reuses_discovered_tunnel_when_local_credential_exists() {
 	set_valid_add_input
 	local side_effect_log="$HOME/side-effects.log"
 	need() { return 0; }
-	ensure_template() { return 0; }
 	ensure_zone_dir() { printf '%s\n' ensure-zone >> "$side_effect_log"; }
-	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 0; }
+	service_ops_require_start_readiness() { printf 'readiness\n' >> "$side_effect_log"; return 0; }
+	service_ops_enable_and_start_unit() { printf 'start %s\n' "$*" >> "$side_effect_log"; return 0; }
+	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 99; }
 	hostname() { printf '%s\n' 'server-b'; }
 	mkdir -p "$BASE_DIR"
 	: > "$BASE_DIR/$TEST_TUNNEL_UUID.json"
@@ -279,6 +284,7 @@ test_op_add_reuses_discovered_tunnel_when_local_credential_exists() {
 	log="$(cat "$side_effect_log")"
 	assert_contains "$log" "tunnel list --name example-http --output json" "single exact-name discovery"
 	assert_not_contains "$log" "example-http-server-b" "no host-scoped probe when the credential is local"
+	assert_not_contains "$log" "sudo" "add must never invoke sudo"
 }
 
 test_op_add_cross_host_conflict_uses_host_scoped_name() {
@@ -286,9 +292,9 @@ test_op_add_cross_host_conflict_uses_host_scoped_name() {
 	ADD_YES=true
 	local side_effect_log="$HOME/side-effects.log"
 	need() { return 0; }
-	ensure_template() { return 0; }
 	ensure_zone_dir() { printf '%s\n' ensure-zone >> "$side_effect_log"; }
-	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 0; }
+	service_ops_require_start_readiness() { printf 'readiness\n' >> "$side_effect_log"; return 0; }
+	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 99; }
 	hostname() { printf '%s\n' 'Server-B'; }
 	cloudflared() {
 		printf 'cloudflared %s\n' "$*" >> "$side_effect_log"
@@ -313,7 +319,7 @@ test_op_add_cross_host_conflict_uses_host_scoped_name() {
 	assert_contains "$output" "already exists in this Cloudflare account" "cross-host notice"
 	assert_contains "$output" "separate tunnel for this host: 'example-http-server-b'" "automatic host-scoped name"
 	assert_eq \
-		$'cloudflared tunnel list --name example-http --output json\ncloudflared tunnel list --name example-http-server-b --output json\nsudo -v\ncloudflared tunnel create --output json example-http-server-b\nensure-zone' \
+		$'cloudflared tunnel list --name example-http --output json\ncloudflared tunnel list --name example-http-server-b --output json\nreadiness\ncloudflared tunnel create --output json example-http-server-b\nensure-zone' \
 		"$(cat "$side_effect_log")" \
 		"host-scoped discovery/create order"
 }
@@ -388,9 +394,9 @@ test_op_add_cross_host_conflict_accepted_creates_host_scoped_tunnel() {
 	ADD_YES=false
 	local side_effect_log="$HOME/side-effects.log"
 	need() { return 0; }
-	ensure_template() { return 0; }
 	ensure_zone_dir() { printf '%s\n' ensure-zone >> "$side_effect_log"; }
-	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 0; }
+	service_ops_require_start_readiness() { printf 'readiness\n' >> "$side_effect_log"; return 0; }
+	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 99; }
 	hostname() { printf '%s\n' 'server-b'; }
 	cloudflared() {
 		printf 'cloudflared %s\n' "$*" >> "$side_effect_log"
@@ -414,7 +420,7 @@ test_op_add_cross_host_conflict_accepted_creates_host_scoped_tunnel() {
 	assert_ne "0" "$rc" "fixture intentionally stops at missing credentials"
 	assert_contains "$output" "using tunnel name 'example-http-server-b'" "accepted host-scoped name"
 	assert_eq \
-		$'cloudflared tunnel list --name example-http --output json\ncloudflared tunnel list --name example-http-server-b --output json\nsudo -v\ncloudflared tunnel create --output json example-http-server-b\nensure-zone' \
+		$'cloudflared tunnel list --name example-http --output json\ncloudflared tunnel list --name example-http-server-b --output json\nreadiness\ncloudflared tunnel create --output json example-http-server-b\nensure-zone' \
 		"$(cat "$side_effect_log")" \
 		"accepted conflict order"
 }
@@ -508,9 +514,9 @@ test_op_add_rolls_back_created_tunnel_when_dns_step_fails() {
 	ADD_YES=true
 	local side_effect_log="$HOME/side-effects.log"
 	need() { return 0; }
-	ensure_template() { return 0; }
 	ensure_zone_dir() { mkdir -p "$(zone_base_dir)"; }
-	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 0; }
+	service_ops_require_start_readiness() { return 0; }
+	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 99; }
 	op_add_route_dns() { return 1; }
 	mkdir -p "$HOME/.cloudflared"
 	cloudflared() {
@@ -541,9 +547,9 @@ test_op_add_keeps_preexisting_tunnel_when_dns_step_fails() {
 	ADD_YES=true
 	local side_effect_log="$HOME/side-effects.log"
 	need() { return 0; }
-	ensure_template() { return 0; }
 	ensure_zone_dir() { mkdir -p "$(zone_base_dir)"; }
-	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 0; }
+	service_ops_require_start_readiness() { return 0; }
+	sudo() { printf 'sudo %s\n' "$*" >> "$side_effect_log"; return 99; }
 	op_add_route_dns() { return 1; }
 	mkdir -p "$HOME/.cloudflared"
 	: > "$HOME/.cloudflared/$TEST_TUNNEL_UUID.json"

@@ -26,7 +26,7 @@ test("renders the Ink operational view from contract data", async () => {
 		zoneCurrent: async () => ({default_zone: "example.com"}),
 		zoneList: async () => ({default_zone: "example.com", zones: [{name: "example.com", is_default: true, tunnel_count: 1, route_count: 1, credential: {state: "ready", cert_present: true, cert_mode: "600", metadata_present: true, metadata_mode: "600"}}, {name: "other.example", is_default: false, tunnel_count: 0, route_count: 0, credential: {state: "missing", cert_present: false, cert_mode: null, metadata_present: false, metadata_mode: null}}]}),
 		zoneUse: async zone => ({zone, persisted: true, directory_created: true}),
-		hostnamePlan: async (zone, hostname, type, service) => ({zone, hostname, type, service, tunnel_name: "example-com-http", unit: "cloudflared@example.com_example-com-http.service", yaml: "/tmp/example.yml", existing_tunnel: false, existing_hostname: false, restart_required: false, origin_tls: originTls, dns: {mode: "automatic"}, privilege: {sudo_required: true}}),
+		hostnamePlan: async (zone, hostname, type, service) => ({zone, hostname, type, service, tunnel_name: "example-com-http", unit: "cloudflared@example.com_example-com-http.service", yaml: "/tmp/example.yml", existing_tunnel: false, existing_hostname: false, restart_required: false, origin_tls: originTls, dns: {mode: "automatic"}, privilege: {sudo_required: false}}),
 		list: async zone => ({scope_zone: zone ?? null, listed_at: "2026-09-25T00:00:00Z", tunnels: zone === "example.com" ? [{zone: "example.com", name: "api", uuid: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", unit: "cloudflared@example.com_api.service", status: "active", boot_state: "enabled", config: {yaml: {present: true, mode: "600"}, credential: {present: true, mode: "600"}, issues: []}, routes: [{hostname: "api.example.com", service: "http://localhost:3000"}]}] : []}),
 		health: async () => ({scope_zone: "example.com", checked_at: "2026-09-25T00:00:00Z", tunnels: []}),
 	};
@@ -49,7 +49,7 @@ test("confirms a Scope change before persisting the CLI default zone", async () 
 		zoneCurrent: async () => ({default_zone: used.at(-1) ?? "one.example"}),
 		zoneList: async () => ({default_zone: used.at(-1) ?? "one.example", zones: ["one.example", "two.example"].map((name, index) => ({name, is_default: index === 0, tunnel_count: 0, route_count: 0, credential: {state: "ready" as const, cert_present: true, cert_mode: "600", metadata_present: true, metadata_mode: "600"}}))}),
 		zoneUse: async zone => { used.push(zone); return {zone, persisted: true, directory_created: true}; },
-		hostnamePlan: async (zone, hostname, type, service) => ({zone, hostname, type, service, tunnel_name: "one-example-http", unit: "cloudflared@one.example_one-example-http.service", yaml: "/tmp/example.yml", existing_tunnel: false, existing_hostname: false, restart_required: false, origin_tls: originTls, dns: {mode: "automatic"}, privilege: {sudo_required: true}}),
+		hostnamePlan: async (zone, hostname, type, service) => ({zone, hostname, type, service, tunnel_name: "one-example-http", unit: "cloudflared@one.example_one-example-http.service", yaml: "/tmp/example.yml", existing_tunnel: false, existing_hostname: false, restart_required: false, origin_tls: originTls, dns: {mode: "automatic"}, privilege: {sudo_required: false}}),
 		list: async zone => ({scope_zone: zone ?? null, listed_at: "2026-09-25T00:00:00Z", tunnels: []}),
 		health: async () => ({scope_zone: "one.example", checked_at: "2026-09-25T00:00:00Z", tunnels: []}),
 	};
@@ -86,7 +86,7 @@ test("registers a new zone before requesting its interactive login", async () =>
 		zoneCurrent: async () => ({default_zone: registered.at(-1) ?? null}),
 		zoneList: async () => ({default_zone: registered.at(-1) ?? null, zones: registered.map(name => ({name, is_default: name === registered.at(-1), tunnel_count: 0, route_count: 0, credential: {state: "missing" as const, cert_present: false, cert_mode: null, metadata_present: false, metadata_mode: null}}))}),
 		zoneUse: async zone => { if (!registered.includes(zone)) registered.push(zone); used.push(zone); return {zone, persisted: true, directory_created: true}; },
-		hostnamePlan: async (zone, hostname, type, service) => ({zone, hostname, type, service, tunnel_name: "one-example-http", unit: "cloudflared@one.example_one-example-http.service", yaml: "/tmp/example.yml", existing_tunnel: false, existing_hostname: false, restart_required: false, origin_tls: originTls, dns: {mode: "automatic"}, privilege: {sudo_required: true}}),
+		hostnamePlan: async (zone, hostname, type, service) => ({zone, hostname, type, service, tunnel_name: "one-example-http", unit: "cloudflared@one.example_one-example-http.service", yaml: "/tmp/example.yml", existing_tunnel: false, existing_hostname: false, restart_required: false, origin_tls: originTls, dns: {mode: "automatic"}, privilege: {sudo_required: false}}),
 		list: async zone => ({scope_zone: zone ?? null, listed_at: "2026-09-25T00:00:00Z", tunnels: []}),
 		health: async () => ({scope_zone: "one.example", checked_at: "2026-09-25T00:00:00Z", tunnels: []}),
 	};
@@ -122,7 +122,7 @@ test("plans and hands off a hostname addition only after explicit approval", asy
 		zoneCurrent: async () => ({default_zone: "example.com"}),
 		zoneList: async () => ({default_zone: "example.com", zones: [{name: "example.com", is_default: true, tunnel_count: 1, route_count: 0, credential: {state: "ready", cert_present: true, cert_mode: "600", metadata_present: true, metadata_mode: "600"}}]}),
 		zoneUse: async zone => ({zone, persisted: true, directory_created: true}),
-		hostnamePlan: async (zone, hostname, type, service) => { planned.push(`${zone}/${hostname}/${type}/${service}`); return {zone, hostname, type, service, tunnel_name: "example-com-http", unit: "cloudflared@example.com_example-com-http.service", yaml: "/tmp/example.yml", existing_tunnel: true, existing_hostname: false, restart_required: true, origin_tls: originTls, dns: {mode: "automatic"}, privilege: {sudo_required: true}}; },
+		hostnamePlan: async (zone, hostname, type, service) => { planned.push(`${zone}/${hostname}/${type}/${service}`); return {zone, hostname, type, service, tunnel_name: "example-com-http", unit: "cloudflared@example.com_example-com-http.service", yaml: "/tmp/example.yml", existing_tunnel: true, existing_hostname: false, restart_required: true, origin_tls: originTls, dns: {mode: "automatic"}, privilege: {sudo_required: false}}; },
 		list: async zone => ({scope_zone: zone ?? null, listed_at: "2026-09-25T00:00:00Z", tunnels: []}),
 		health: async () => ({scope_zone: "example.com", checked_at: "2026-09-25T00:00:00Z", tunnels: []}),
 	};
@@ -218,7 +218,7 @@ test("removes the active zone only after its exact name is typed", async () => {
 		hostnamePlan: async () => { throw new Error("not used"); },
 		zoneRemovePlan: async zone => {
 			plans += 1;
-			return {zone, zone_dir: "/home/user/.cloudflared/zones/example.com", tunnels: [{name: "api", uuid: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", unit: "cloudflared@example.com_api.service", yaml: "/home/user/.cloudflared/zones/example.com/api.yml", credential: "/home/user/.cloudflared/zones/example.com/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.json", routes: [{hostname: "api.example.com", service: "http://localhost:3000"}]}], files: {known: 4, other: 0, total: 4}, credential: {state: "ready"}, default_zone: {current: "example.com", will_clear: true}, dns: {mode: "manual", token_present: false, records: [{hostname: "api.example.com", content: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.cfargotunnel.com"}]}, privilege: {sudo_required: true}, warnings: ["CF_API_TOKEN is not available; DNS records must be removed manually"]};
+			return {zone, zone_dir: "/home/user/.cloudflared/zones/example.com", tunnels: [{name: "api", uuid: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", unit: "cloudflared@example.com_api.service", yaml: "/home/user/.cloudflared/zones/example.com/api.yml", credential: "/home/user/.cloudflared/zones/example.com/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.json", routes: [{hostname: "api.example.com", service: "http://localhost:3000"}]}], files: {known: 4, other: 0, total: 4}, credential: {state: "ready"}, default_zone: {current: "example.com", will_clear: true}, dns: {mode: "manual", token_present: false, records: [{hostname: "api.example.com", content: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.cfargotunnel.com"}]}, privilege: {sudo_required: false}, warnings: ["CF_API_TOKEN is not available; DNS records must be removed manually"]};
 		},
 		list: async zone => { inventoryLoads += 1; return {scope_zone: zone ?? null, listed_at: "2026-09-25T00:00:00Z", tunnels: [{zone: "example.com", name: "api", uuid: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", unit: "cloudflared@example.com_api.service", status: "active", boot_state: "enabled", config: {yaml: {present: true, mode: "600"}, credential: {present: true, mode: "600"}, issues: []}, routes: [{hostname: "api.example.com", service: "http://localhost:3000"}]}]}; },
 		health: async () => ({scope_zone: "example.com", checked_at: "2026-09-25T00:00:00Z", tunnels: []}),
@@ -281,7 +281,7 @@ test("cancels a pending zone removal plan without contacting the CLI again", asy
 		hostnamePlan: async () => { throw new Error("not used"); },
 		zoneRemovePlan: async zone => {
 			plans += 1;
-			return {zone, zone_dir: "/home/user/.cloudflared/zones/example.com", tunnels: [], files: {known: 2, other: 0, total: 2}, credential: {state: "ready"}, default_zone: {current: "example.com", will_clear: true}, dns: {mode: "manual", token_present: false, records: []}, privilege: {sudo_required: true}, warnings: []};
+			return {zone, zone_dir: "/home/user/.cloudflared/zones/example.com", tunnels: [], files: {known: 2, other: 0, total: 2}, credential: {state: "ready"}, default_zone: {current: "example.com", will_clear: true}, dns: {mode: "manual", token_present: false, records: []}, privilege: {sudo_required: false}, warnings: []};
 		},
 		list: async zone => { inventoryLoads += 1; return {scope_zone: zone ?? null, listed_at: "2026-09-25T00:00:00Z", tunnels: []}; },
 		health: async () => ({scope_zone: "example.com", checked_at: "2026-09-25T00:00:00Z", tunnels: []}),
@@ -294,4 +294,25 @@ test("cancels a pending zone removal plan without contacting the CLI again", asy
 	await waitUntil(() => !frame(view).includes("REMOVE ZONE · example.com"));
 	expect(removed).toEqual([]);
 	expect(plans).toBe(1);
+});
+
+test("surfaces user-service readiness warnings and user-systemd commands with zero sudo", async () => {
+	let inventoryLoads = 0;
+	const client: TuiOperations = {
+		capabilities: async () => ({application_version: "0.20.0", service_manager: "user", privilege_escalation: false, operations: {}}),
+		serviceCheck: async () => ({manager: "user", ready: false, reason: "linger_required", blockers: ["linger_required"], checked_at: "2026-10-10T12:00:00Z", checks: {user_manager: true, linger: false, template: true, launcher: true, cloudflared: true, hardening: true, journal: true, legacy_conflict: false}}),
+		zoneCurrent: async () => ({default_zone: "example.com"}),
+		zoneList: async () => ({default_zone: "example.com", zones: [{name: "example.com", is_default: true, tunnel_count: 1, route_count: 1, credential: {state: "ready", cert_present: true, cert_mode: "600", metadata_present: true, metadata_mode: "600"}}]}),
+		zoneUse: async zone => ({zone, persisted: true, directory_created: true}),
+		hostnamePlan: async () => { throw new Error("not used"); },
+		list: async zone => { inventoryLoads += 1; return {scope_zone: zone ?? null, listed_at: "2026-09-25T00:00:00Z", tunnels: [{zone: "example.com", name: "api", uuid: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", unit: "cloudflared@example.com_api.service", manager: "user", status: "active", boot_state: "disabled", config: {yaml: {present: true, mode: "600"}, credential: {present: true, mode: "600"}, issues: []}, routes: [{hostname: "api.example.com", service: "http://localhost:3000"}]}]}; },
+		health: async () => ({scope_zone: "example.com", checked_at: "2026-09-25T00:00:00Z", tunnels: []}),
+	};
+	const view = render(<App client={client}/>);
+	await waitUntil(() => inventoryLoads >= 2 && frame(view).includes("linger_required"));
+	expect(frame(view)).toContain("User systemd not ready (linger_required)");
+	view.stdin.write("\t");
+	await waitUntil(() => frame(view).includes("systemctl --user enable"));
+	expect(frame(view)).toContain("systemctl --user enable cloudflared@example.com_api.service");
+	expect(frame(view)).not.toContain("sudo systemctl");
 });

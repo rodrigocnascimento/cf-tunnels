@@ -112,15 +112,18 @@ test_status_json_never_requests_sudo() {
 	ZONE="example.com"
 	NAME="api"
 	local sudo_log="$HOME/sudo.log"
-	sudo() { printf '%s\n' "$*" >> "$sudo_log"; return 0; }
-	systemctl() {
-		[[ "${1:-}" == "is-active" ]] && return 0
-		return 1
+	sudo() { printf '%s\n' "$*" >> "$sudo_log"; return 99; }
+	service_ops_ensure_paths() { return 0; }
+	service_linger_state() { printf 'enabled\n'; }
+	service_user_query() {
+		printf 'LoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=4242\n'
 	}
 
 	local output
 	output="$(op_status)"
 	assert_eq "active" "$(jq -r '.data.status' <<< "$output")" "active status"
+	assert_eq "user" "$(jq -r '.data.manager' <<< "$output")" "user manager provenance"
+	assert_eq "enabled" "$(jq -r '.data.boot_state' <<< "$output")" "boot state"
 	assert_file_not_exists "$sudo_log" "status must not invoke sudo"
 }
 
@@ -130,13 +133,15 @@ test_health_json_uses_local_systemd_and_dns_without_cloudflare() {
 	ZONE="example.com"
 	write_contract_fixture "example.com" "api" "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" "api.example.com" "http://localhost:8080"
 	cloudflared() { printf '%s\n' called >&2; return 99; }
-	systemctl() { return 1; }
+	service_ops_ensure_paths() { return 1; }
 	resolve_hostname() { printf '%s\n' '198.51.100.7'; }
 	has_cname_lookup() { return 1; }
 
 	local output
 	output="$(op_health)"
 	assert_eq "tunnel.health" "$(jq -r '.operation' <<< "$output")" "health operation"
+	assert_eq "user" "$(jq -r '.data.tunnels[0].systemd.manager' <<< "$output")" "health systemd manager provenance"
+	assert_eq "unavailable" "$(jq -r '.data.tunnels[0].systemd.status' <<< "$output")" "unreachable manager stays unavailable"
 	assert_eq "198.51.100.7" "$(jq -r '.data.tunnels[0].routes[0].dns.result' <<< "$output")" "dns observation"
 	assert_eq "false" "$(jq -r '.data.tunnels[0].routes[0].dns.cname_check_available' <<< "$output")" "cname availability"
 
@@ -145,12 +150,20 @@ test_health_json_uses_local_systemd_and_dns_without_cloudflare() {
 
 test_privilege_check_is_non_interactive() {
 	OUTPUT_FORMAT=json
-	sudo() { return 1; }
+	local sudo_log="$HOME/sudo.log"
+	sudo() { printf '%s\n' "$*" >> "$sudo_log"; return 0; }
+	service_readiness_collect() {
+		jq -cn '{manager:"user",ready:false,reason:"linger_required",blockers:["linger_required"],checked_at:"2026-10-10T12:00:00Z",checks:{user_manager:true,linger:false,template:true,launcher:true,cloudflared:true,hardening:true,journal:true,legacy_conflict:false}}'
+	}
 
 	local output
 	output="$(op_privilege_check)"
-	assert_eq "false" "$(jq -r '.data.available' <<< "$output")" "unavailable sudo cache"
-	assert_eq "sudo_auth_required" "$(jq -r '.data.reason' <<< "$output")" "sudo reason"
+	assert_eq "privilege.check" "$(jq -r '.operation' <<< "$output")" "preserved operation name"
+	assert_eq "false" "$(jq -r '.data.available' <<< "$output")" "unavailable readiness"
+	assert_eq "linger_required" "$(jq -r '.data.reason' <<< "$output")" "readiness reason code"
+	assert_eq "user" "$(jq -r '.data.manager' <<< "$output")" "user manager field"
+	assert_eq "true" "$(jq -r '.data.deprecated' <<< "$output")" "deprecated alias marker"
+	assert_file_not_exists "$sudo_log" "privilege.check must never invoke sudo"
 }
 
 test_hostname_add_plan_is_local_and_identifies_reused_tunnel_restart() {
@@ -170,7 +183,8 @@ test_hostname_add_plan_is_local_and_identifies_reused_tunnel_restart() {
 	assert_eq "example-http" "$(jq -r '.data.tunnel_name' <<< "$output")" "recommended tunnel name"
 	assert_eq "true" "$(jq -r '.data.existing_tunnel' <<< "$output")" "existing tunnel is detected"
 	assert_eq "true" "$(jq -r '.data.restart_required' <<< "$output")" "existing tunnel requires restart"
-	assert_eq "true" "$(jq -r '.data.privilege.sudo_required' <<< "$output")" "plan exposes sudo requirement"
+	assert_eq "user" "$(jq -r '.data.service_manager' <<< "$output")" "plan declares user service manager"
+	assert_eq "false" "$(jq -r '.data.privilege.sudo_required' <<< "$output")" "plan exposes zero sudo requirement"
 
 	teardown_mock_home
 }

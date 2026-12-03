@@ -5,7 +5,53 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.21.0] - 2026-12-03
+
+### Added
+- **Per-user systemd backend with zero `sudo` (CFTUNNEL-020):**
+  - `cftunnel service check [--output text|json]` (`service.check` JSON contract)
+    reports read-only user-systemd readiness across user manager, lingering,
+    template ownership, packaged launcher, `cloudflared` dependency, cached
+    effective-hardening/journal probe evidence, and legacy system-unit conflicts.
+  - Packaged single-connector launcher (`libexec/run-tunnel.sh`) invoked by the
+    per-user template (`~/.config/systemd/user/cloudflared@.service`) with
+    `PrivateUsers=true`, `root_paths` namespace attestation, `RestartSec=10`,
+    and clean-environment execution via the recorded `CLOUDFLARED_BIN`.
+  - Transactional per-user installation/publication boundary with private
+    ownership records (`~/.local/state/cftunnel/install/ownership.json`),
+    `flock` locking, durable `sync -f` intent/backups, and interruption recovery.
+
+### Changed
+- **Breaking (installation and service scope):** Removed `sudo` and all
+  privilege-escalation paths from `install.sh`, `install-cftunnel.sh`,
+  `run.sh`, `uninstall.sh`, `cloudflared-update`, `upgrade`, `zone remove`,
+  `cf-ssh-diagnose.zsh`, and the operational TUI. All installations, binaries,
+  links, and systemd units now live exclusively inside the invoking user's
+  account (`~/.local/bin/`, `~/.local/share/cftunnel/`,
+  `~/.config/systemd/user/`, `~/.local/state/cftunnel/`).
+- `cftunnel privilege check --output json` is now a deprecated read-only
+  compatibility alias for `service check --output json` (`manager: "user"`) and
+  never invokes `sudo -n -v`.
+- `capabilities`, `tunnel.list`, `tunnel.status`, `tunnel.health`, and plan
+  responses now report `manager: "user"` / `service_manager: "user"` and
+  `privilege.sudo_required: false`, plus accurate boot-readiness warnings for
+  disabled/unknown lingering and runtime-only enablement.
+- `cftunnel cloudflared-update` atomically replaces only a cftunnel-managed
+  `~/.local/bin/cloudflared` under the shared user lock without restarting
+  running tunnels or reloading systemd, and refuses borrowed external binaries.
+- `uninstall.sh` stops and disables only exact recorded user units from
+  `ownership.json` (no wildcard `cloudflared@*`), preserves borrowed binaries,
+  configs/credentials by default, and shared user lingering.
+- `cf-ssh-diagnose.zsh` runs without `sudo`, reports unreadable `sshd -T` as an
+  explicit `[SKIP]` check with `--expected-port` support, inspects per-tunnel
+  `systemctl --user` units, and writes private mode-600 redacted dumps.
+
+### Fixed
+- `libexec/run-tunnel.sh` accepts private mode-`400` tunnel UUID credential files
+  written by `cloudflared tunnel create` in addition to mode-`600`.
+- Fresh installations capture outside-namespace `root_paths` metadata during
+  staging so `PrivateUsers=true` user services validate root ancestors on first
+  launch.
 
 ## [0.20.0] - 2026-10-19
 

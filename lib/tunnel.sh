@@ -2,19 +2,14 @@
 _CFTUNNEL_TUNNEL_LOADED=1
 
 ensure_template() {
-	[[ -f "$SYSTEMD_TPL" ]] || die "systemd template not found: $SYSTEMD_TPL
-Create it as configured (ExecStart=/usr/local/bin/cloudflared tunnel --config $HOME/.cloudflared/%i.yml run; User=$RUN_USER).
-
-Tip: If using --zone, the template is still the single global one (cloudflared@.service)."
+	local tpl="${CFTUNNEL_SERVICE_TEMPLATE:-$SYSTEMD_TPL}"
+	[[ -f "$tpl" ]] || die "user systemd template not found: $tpl
+Run ./install.sh as your regular user to install the per-user systemd template (no sudo)."
 }
 
 instance_unit() {
 	local name="$1"
-	if [[ -n "$ZONE" ]]; then
-		echo "cloudflared@${ZONE}_${name}.service"
-	else
-		echo "cloudflared@${name}.service"
-	fi
+	service_unit_for "${ZONE:-}" "$name"
 }
 
 yaml_path_for() {
@@ -103,19 +98,19 @@ op_add_plan() {
 			--argjson tls_verify "${TLS_VERIFY:-true}" \
 			--argjson existing_yaml "$existing_yaml" \
 			--argjson existing_hostname "$existing_hostname" \
-			'{zone: (if $zone == "" then null else $zone end), hostname: $hostname, type: $type, service: $service, tunnel_name: $name, unit: $unit, yaml: $yaml, existing_tunnel: $existing_yaml, existing_hostname: $existing_hostname, restart_required: $existing_yaml, origin_tls: {server_name: (if $origin_server_name == "" then null else $origin_server_name end), verify: $tls_verify, configured: ($origin_server_name != "" or $tls_verify == false)}, dns: {mode: "automatic"}, privilege: {sudo_required: true}}')"
+			'{zone: (if $zone == "" then null else $zone end), hostname: $hostname, type: $type, service: $service, tunnel_name: $name, unit: $unit, yaml: $yaml, existing_tunnel: $existing_yaml, existing_hostname: $existing_hostname, restart_required: $existing_yaml, origin_tls: {server_name: (if $origin_server_name == "" then null else $origin_server_name end), verify: $tls_verify, configured: ($origin_server_name != "" or $tls_verify == false)}, dns: {mode: "automatic"}, service_manager: "user", prerequisites: {user_manager: true, linger: true, owned_template: true}, privilege: {sudo_required: false}}')"
 		json_success "hostname.add.plan" "$data"
 		return
 	fi
 	echo "Hostname plan: $TUNNEL_HOSTNAME → $SERVICE ($TYPE)"
 	if [[ "$existing_yaml" == true ]]; then
 		echo "Tunnel: $NAME (existing)"
-		echo "Effects: validate ingress, create/update DNS, and restart the service."
+		echo "Effects: validate ingress, create/update DNS, and restart the user service (no sudo)."
 	else
 		echo "Tunnel: $NAME (new)"
-		echo "Effects: validate ingress, create/update DNS, and start the service."
+		echo "Effects: validate ingress, create/update DNS, and start the user service (no sudo)."
 	fi
-	echo "Unit: $unit"
+	echo "Unit: $unit (systemd --user)"
 	if [[ -n "${ORIGIN_SERVER_NAME:-}" || "${TLS_VERIFY_SET:-false}" == true ]]; then
 		echo "Origin TLS: SNI ${ORIGIN_SERVER_NAME:-service URL hostname}; certificate verification ${TLS_VERIFY}"
 	fi
@@ -191,13 +186,13 @@ op_hostname_remove() {
 	if [[ "$REMOVE_PLAN" == true ]]; then
 		need jq
 		if json_enabled; then
-			data="$(jq -cn --arg zone "$ZONE" --arg hostname "$hostname" --arg tunnel "$tunnel_name" --arg yaml "$yaml" --argjson remaining "$((route_count - 1))" '{zone: $zone, hostname: $hostname, tunnel_name: $tunnel, yaml: $yaml, remaining_hostname_count: $remaining, dns: {action: "unchanged", reason: "DNS deletion requires a separate explicit operation"}, privilege: {sudo_required: true}}')"
+			data="$(jq -cn --arg zone "$ZONE" --arg hostname "$hostname" --arg tunnel "$tunnel_name" --arg yaml "$yaml" --argjson remaining "$((route_count - 1))" '{zone: $zone, hostname: $hostname, tunnel_name: $tunnel, yaml: $yaml, remaining_hostname_count: $remaining, dns: {action: "unchanged", reason: "DNS deletion requires a separate explicit operation"}, service_manager: "user", prerequisites: {user_manager: true, linger: true, owned_template: true}, privilege: {sudo_required: false}}')"
 			json_success "hostname.remove.plan" "$data"
 			return
 		fi
 		echo "Remove hostname: $hostname"
 		echo "Tunnel: $tunnel_name"
-		echo "Effects: remove this ingress rule, validate the YAML, and restart the service."
+		echo "Effects: remove this ingress rule, validate the YAML, and restart the user service (no sudo)."
 		echo "DNS: unchanged (record deletion is a separate explicit operation)."
 		return
 	fi
@@ -215,30 +210,28 @@ op_hostname_remove() {
 	fi
 
 	need cloudflared
-	ensure_template
+	local unit
+	unit="$(instance_unit "$tunnel_name")" || return 1
+	service_ops_require_start_readiness || return 1
 	temporary="$(remove_ingress_entry "$yaml" "$hostname")"
 	cloudflared tunnel --config "$temporary" ingress validate || { rm -f "$temporary"; die "removed hostname would produce an invalid ingress configuration"; }
-	if [[ $EUID -ne 0 ]]; then sudo -v || { rm -f "$temporary"; die "needs sudo permission"; }; fi
 	backup="$(mktemp "${yaml}.backup.XXXXXX")"
 	cp -p -- "$yaml" "$backup"
+	chmod 600 "$backup"
 	mv "$temporary" "$yaml"
 	chmod 600 "$yaml"
-	if ! sudo systemctl restart "$(instance_unit "$tunnel_name")"; then
-		mv "$backup" "$yaml"
-		sudo systemctl restart "$(instance_unit "$tunnel_name")" || true
-		die "service restart failed; restored the previous hostname configuration"
+	if ! service_ops_restart_unit "$unit"; then
+		if ! mv "$backup" "$yaml"; then
+			die "service restart failed for '$unit' AND restoring the previous YAML from '$backup' also failed"
+		fi
+		chmod 600 "$yaml"
+		if ! service_ops_restart_unit "$unit"; then
+			die "service restart failed for '$unit'; restored the previous YAML, but the rollback restart also failed"
+		fi
+		die "service restart failed for '$unit'; restored and restarted the previous hostname configuration"
 	fi
 	rm -f "$backup"
 	echo "[+] Removed hostname '$hostname'. DNS was left unchanged."
-}
-
-validate_tunnel_uuid() {
-	local uuid="${1:-}"
-	local LC_ALL=C
-	local uuid_pattern='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-	[[ "$uuid" =~ $uuid_pattern ]] || return 1
-	[[ "$uuid" != "00000000-0000-0000-0000-000000000000" ]] || return 1
-	printf '%s\n' "${uuid,,}"
 }
 
 tunnel_discovery_error() {
@@ -443,7 +436,7 @@ resolve_tunnel_name_conflict() {
 
 ensure_unit_enabled() {
 	local unit="$1"
-	sudo systemctl enable "$unit"
+	service_ops_enable_unit "$unit"
 }
 
 # Best-effort, read-only ownership check performed before any privileged or
@@ -593,7 +586,6 @@ op_add() {
 
 	need cloudflared
 	need jq
-	ensure_template
 
 	prepare_add_target
 	local UNIT
@@ -640,13 +632,13 @@ op_add() {
 		UUID=""
 	fi
 
-	# Best-effort, read-only ownership check before any privileged or remote
+	# Best-effort, read-only ownership check before any service or remote
 	# change: stop if the hostname is already served by a different tunnel.
 	op_add_dns_preflight || return 1
 
-	if [[ $EUID -ne 0 ]]; then
-		sudo -v || die "needs sudo permission"
-	fi
+	# User-service readiness gate (ROOT-030): runs after successful read-only
+	# discovery/conflict/DNS checks and before creating remote/local resources.
+	service_ops_require_start_readiness || return 1
 
 	local created_tunnel=false
 	if [[ -z "$UUID" ]]; then
@@ -748,28 +740,30 @@ op_add() {
 	fi
 	op_add_verify_dns || return 1
 
+	# Record the unit in the user installation ownership record before startup
+	# so the packaged launcher authorizes this exact instance and config path.
+	local install_record=""
+	if install_record="$(service_install_record_path 2>/dev/null)" && [[ -e "$install_record" || -L "$install_record" ]]; then
+		service_ops_record_unit "$UNIT" "$YAML" || die "could not record user unit '$UNIT' in the installation ownership record"
+	fi
+
 	if [[ "$existing_yaml" == true ]]; then
 		# Adding a route must also guarantee boot-time startup for tunnels that
 		# predate this behavior or were manually disabled. Enable before restart
 		# so the boot configuration remains correct even if runtime start fails.
-		echo "[+] ensuring service is enabled at boot: $UNIT"
-		ensure_unit_enabled "$UNIT" || die "could not enable service at boot: $UNIT"
-		echo "[+] restarting service to load updated ingress: $UNIT"
-		sudo systemctl restart "$UNIT"
+		echo "[+] ensuring user service is enabled at boot: $UNIT"
+		ensure_unit_enabled "$UNIT" || die "could not enable user service at boot: $UNIT"
+		echo "[+] restarting user service to load updated ingress: $UNIT"
+		service_ops_restart_unit "$UNIT" || die "user service did not become active: $UNIT"
 	else
-		echo "[+] enabling and starting service: $UNIT"
-		sudo systemctl daemon-reload
-		sudo systemctl enable --now "$UNIT"
+		echo "[+] enabling and starting user service: $UNIT"
+		service_ops_enable_and_start_unit "$UNIT" || die "user service did not become active: $UNIT"
 	fi
-	sudo systemctl is-active --quiet "$UNIT" || {
-		sudo systemctl status "$UNIT" || true
-		die "service did not become active"
-	}
 
 	echo "✅ ready! Tunnel '${NAME}' active for '${TUNNEL_HOSTNAME}' → ${SERVICE}"
 	echo "   - YAML: ${YAML}"
-	echo "   - Unit: ${UNIT}"
-	echo "   - Logs: sudo journalctl -fu ${UNIT}"
+	echo "   - Unit: ${UNIT} (systemd --user)"
+	echo "   - Logs: journalctl --user -fu ${UNIT}"
 	echo
 	if [[ "$TYPE" == "tcp" || "$TYPE" == "udp" ]]; then
 		echo "⚠️  IMPORTANT: For TCP/UDP tunnels, connect locally:"
@@ -782,7 +776,6 @@ op_add() {
 
 op_remove() {
 	need cloudflared
-	ensure_template
 	[[ -n "${NAME:-}" ]] || die "--name is required"
 	NAME="$(slugify "$NAME")"
 	[[ -n "$NAME" ]] || die "tunnel name is empty after sanitization"
@@ -791,12 +784,8 @@ op_remove() {
 		verify_zone_credential_binding "$ZONE" "$zone_credential" || die "zone credential binding is invalid; removal was not started"
 	fi
 
-	if [[ $EUID -ne 0 ]]; then
-		sudo -v || die "needs sudo permission"
-	fi
-
 	local UNIT
-	UNIT="$(instance_unit "$NAME")"
+	UNIT="$(instance_unit "$NAME")" || return 1
 	local YAML
 	YAML="$(yaml_path_for "$NAME")"
 
@@ -805,9 +794,9 @@ op_remove() {
 	echo ">>> About to REMOVE the following:"
 	echo "    Zone    : $zone_display"
 	echo "    Tunnel  : $NAME"
-	echo "    Unit    : $UNIT"
+	echo "    Unit    : $UNIT (systemd --user)"
 	echo
-	read -p "This will stop the service and delete the tunnel from Cloudflare. Continue? [y/N] " -n 1 -r || true
+	read -p "This will stop the user service and delete the tunnel from Cloudflare. Continue? [y/N] " -n 1 -r || true
 	echo
 	if [[ ! "$REPLY" =~ ^[Yy]$ ]]; then
 		echo "Aborted by user."
@@ -815,8 +804,10 @@ op_remove() {
 	fi
 	echo
 
+	service_ops_require_stop_readiness "$UNIT"
+
 	echo "[+] stopping and disabling ${UNIT}"
-	sudo systemctl disable --now "$UNIT" || true
+	service_ops_stop_and_disable_unit "$UNIT" || die "failed to stop and disable user service '${UNIT}'; Cloudflare tunnel and local files were preserved"
 
 	local UUID=""
 	if [[ -f "$YAML" ]]; then
@@ -833,6 +824,7 @@ op_remove() {
 	local creds_dir
 	creds_dir="$(zone_base_dir)"
 	[[ -n "$UUID" ]] && rm -f "${creds_dir}/${UUID}.json"
+	service_ops_unrecord_unit "$UNIT" 2>/dev/null || true
 
 	echo "✅ removed: ${NAME}"
 }
@@ -840,26 +832,38 @@ op_remove() {
 op_start() {
 	[[ -n "${NAME:-}" ]] || die "--name is required"
 	NAME="$(slugify "$NAME")"
-	if [[ $EUID -ne 0 ]]; then sudo -v || die "needs sudo permission"; fi
-	sudo systemctl enable --now "$(instance_unit "$NAME")"
+	[[ -n "$NAME" ]] || die "tunnel name is empty after sanitization"
+	local unit yaml install_record=""
+	unit="$(instance_unit "$NAME")" || return 1
+	yaml="$(yaml_path_for "$NAME")"
+	service_ops_require_start_readiness || return 1
+	if [[ -f "$yaml" ]] && install_record="$(service_install_record_path 2>/dev/null)" && [[ -e "$install_record" || -L "$install_record" ]]; then
+		service_ops_record_unit "$unit" "$yaml" || die "could not record user unit '$unit' in the installation ownership record"
+	fi
+	service_ops_enable_and_start_unit "$unit" || die "failed to enable and start user service: $unit"
 }
 op_stop() {
 	[[ -n "${NAME:-}" ]] || die "--name is required"
 	NAME="$(slugify "$NAME")"
-	if [[ $EUID -ne 0 ]]; then sudo -v || die "needs sudo permission"; fi
-	sudo systemctl disable --now "$(instance_unit "$NAME")" || true
+	[[ -n "$NAME" ]] || die "tunnel name is empty after sanitization"
+	local unit
+	unit="$(instance_unit "$NAME")" || return 1
+	service_ops_require_stop_readiness "$unit"
+	service_ops_stop_and_disable_unit "$unit" || die "failed to stop and disable user service: $unit"
 }
 op_status() {
 	[[ -n "${NAME:-}" ]] || die "--name is required"
 	NAME="$(slugify "$NAME")"
+	[[ -n "$NAME" ]] || die "tunnel name is empty after sanitization"
 	local unit
-	unit="$(instance_unit "$NAME")"
+	unit="$(instance_unit "$NAME")" || return 1
 	if json_enabled; then
 		need jq
-		local status boot_state scope_zone data
+		local status boot_state scope_zone data warnings
 		status="$(systemd_unit_status "$unit")"
 		boot_state="$(systemd_unit_boot_state "$unit")"
 		scope_zone="$(json_nullable_string "${ZONE:-}")"
+		warnings="$(service_ops_boot_warnings_json "$boot_state")"
 		data="$(jq -cn \
 			--arg name "$NAME" \
 			--arg unit "$unit" \
@@ -867,17 +871,20 @@ op_status() {
 			--arg boot_state "$boot_state" \
 			--arg checked_at "$(utc_now)" \
 			--argjson zone "$scope_zone" \
-			'{zone: $zone, name: $name, unit: $unit, status: $status, boot_state: $boot_state, source: "systemd", checked_at: $checked_at}')"
-		json_success "tunnel.status" "$data"
+			'{zone: $zone, name: $name, unit: $unit, manager: "user", status: $status, boot_state: $boot_state, source: "systemd", checked_at: $checked_at}')"
+		json_success "tunnel.status" "$data" "$warnings"
 		return
 	fi
-	systemctl status "$unit"
+	service_ops_ensure_paths || die "$(service_ops_format_blocker_reason unsupported_platform)"
+	service_user_command status -- "$unit"
 }
 op_logs() {
 	[[ -n "${NAME:-}" ]] || die "--name is required"
 	NAME="$(slugify "$NAME")"
-	if [[ $EUID -ne 0 ]]; then sudo -v || die "needs sudo permission"; fi
-	sudo journalctl -fu "$(instance_unit "$NAME")"
+	[[ -n "$NAME" ]] || die "tunnel name is empty after sanitization"
+	local unit
+	unit="$(instance_unit "$NAME")" || return 1
+	service_ops_logs "$unit"
 }
 
 list_yaml_files() {
@@ -967,7 +974,7 @@ ingress_routes_from_yaml() {
 
 op_list_json() {
 	need jq
-	local entries=()
+	local entries=() boot_states=()
 	local yaml
 	while IFS= read -r -d '' yaml; do
 		local zone_name name raw_uuid uuid unit status boot_state routes config_mode credential_path credential_mode issues
@@ -975,9 +982,10 @@ op_list_json() {
 		name="$(basename "$yaml" .yml)"
 		raw_uuid="$(tunnel_uuid_from_yaml "$yaml")"
 		uuid="$(validate_tunnel_uuid "$raw_uuid" 2>/dev/null || true)"
-		unit="cloudflared@${zone_name}_${name}.service"
+		unit="$(service_unit_for "$zone_name" "$name" 2>/dev/null || printf 'cloudflared@%s_%s.service' "$zone_name" "$name")"
 		status="$(systemd_unit_status "$unit")"
 		boot_state="$(systemd_unit_boot_state "$unit")"
+		boot_states+=("$boot_state")
 		config_mode="$(file_mode_or_null "$yaml")"
 		credential_path="$(credentials_file_from_yaml "$yaml")"
 		credential_mode="$(file_mode_or_null "$credential_path")"
@@ -1005,18 +1013,19 @@ op_list_json() {
 			--arg credential_mode "$credential_mode" \
 			--argjson issues "$issues" \
 			--argjson routes "$routes" \
-			'{zone: $zone, name: $name, uuid: (if $uuid == "" then null else $uuid end), unit: $unit, status: $status, boot_state: $boot_state, config: {yaml: {present: ($config_mode != ""), mode: (if $config_mode == "" then null else $config_mode end)}, credential: {present: ($credential_mode != ""), mode: (if $credential_mode == "" then null else $credential_mode end)}, issues: $issues}, routes: $routes}')")
+			'{zone: $zone, name: $name, uuid: (if $uuid == "" then null else $uuid end), unit: $unit, manager: "user", status: $status, boot_state: $boot_state, config: {yaml: {present: ($config_mode != ""), mode: (if $config_mode == "" then null else $config_mode end)}, credential: {present: ($credential_mode != ""), mode: (if $credential_mode == "" then null else $credential_mode end)}, issues: $issues}, routes: $routes}')")
 	done < <(list_yaml_files)
 
-	local tunnels scope_zone data
+	local tunnels scope_zone data warnings='[]'
 	if [[ ${#entries[@]} -eq 0 ]]; then
 		tunnels='[]'
 	else
 		tunnels="$(printf '%s\n' "${entries[@]}" | jq -cs '.')"
+		warnings="$(service_ops_boot_warnings_json "${boot_states[@]}")"
 	fi
 	scope_zone="$(json_nullable_string "${ZONE:-}")"
 	data="$(jq -cn --arg checked_at "$(utc_now)" --argjson scope_zone "$scope_zone" --argjson tunnels "$tunnels" '{scope_zone: $scope_zone, listed_at: $checked_at, tunnels: $tunnels}')"
-	json_success "tunnel.list" "$data"
+	json_success "tunnel.list" "$data" "$warnings"
 }
 
 op_list() {
@@ -1044,7 +1053,8 @@ op_list() {
 		uuid="$(tunnel_uuid_from_yaml "$yaml")"
 		[[ -n "$uuid" ]] || uuid="-"
 
-		local unit="cloudflared@${zone_name}_${name}.service"
+		local unit
+		unit="$(service_unit_for "$zone_name" "$name" 2>/dev/null || printf 'cloudflared@%s_%s.service' "$zone_name" "$name")"
 
 		local status
 		status="$(systemd_unit_status "$unit")"

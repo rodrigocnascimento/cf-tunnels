@@ -97,7 +97,8 @@ test_zone_remove_plan_json_contract() {
 	assert_eq "manual" "$(jq -r '.data.dns.mode' <<< "$output")" "dns mode without token"
 	assert_eq "api.example.com" "$(jq -r '.data.dns.records[0].hostname' <<< "$output")" "dns record hostname"
 	assert_eq "${ZR_UUID_A}.cfargotunnel.com" "$(jq -r '.data.dns.records[0].content' <<< "$output")" "dns record content"
-	assert_eq "true" "$(jq -r '.data.privilege.sudo_required' <<< "$output")" "privilege requirement"
+	assert_eq "user" "$(jq -r '.data.service_manager' <<< "$output")" "user service manager"
+	assert_eq "false" "$(jq -r '.data.privilege.sudo_required' <<< "$output")" "zero sudo requirement"
 	assert_dir_exists "$HOME/.cloudflared/zones/example.com" "zone preserved by json plan"
 
 	teardown_mock_home
@@ -263,7 +264,7 @@ test_zone_remove_performs_the_complete_teardown() {
 	local order
 	order="$(cat "$side_effect_log")"
 	assert_contains "$order" "cloudflared example.com tunnel list --output json" "remote verification first"
-	assert_contains "$order" "sudo -v" "sudo authorized"
+	assert_not_contains "$order" "sudo" "teardown must never invoke sudo"
 	assert_contains "$order" "systemctl disable --now cloudflared@example.com_api.service" "unit stopped"
 	assert_contains "$order" "cloudflared example.com tunnel delete $ZR_UUID_A" "tunnel deleted by uuid"
 	assert_contains "$order" "api DELETE https://api.cloudflare.com/client/v4/zones/$ZR_ZONE_ID/dns_records/$ZR_RECORD_ID" "matching DNS record deleted"

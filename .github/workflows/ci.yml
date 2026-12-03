@@ -19,13 +19,26 @@ jobs:
       - name: Install TUI dependencies
         working-directory: packages/tui
         run: bun install --frozen-lockfile
-      - name: Test shell CLI
-        run: |
-          for script in run.sh install.sh install-cftunnel.sh uninstall.sh lib/*.sh packages/tui/scripts/*.sh; do bash -n "$script"; done
-          ./tests/run.sh
-      - name: Test TUI and packaged-runtime build
+      - name: Test TUI and build packaged runtime
         working-directory: packages/tui
         run: |
           bun run typecheck
           bun test
           bun run build
+      - name: Static zero-escalation check
+        run: |
+          # Reject any executable invocation of privilege-escalation tools in shipped code.
+          if grep -rnE '^[[:space:]]*[^#]*\b(sudo|doas|pkexec|run0)\b' run.sh install.sh install-cftunnel.sh uninstall.sh cf-ssh-diagnose.zsh lib/ libexec/ \
+            | grep -vE '(never as root or through sudo|not through sudo|no sudo|never invokes sudo|do not use sudo|no sudo used|uses sudo or writes system directories)'; then
+            echo "ERROR: unexpected privilege-escalation reference in shipped code" >&2
+            exit 1
+          fi
+      - name: Test shell CLI and syntax
+        run: |
+          for script in run.sh install.sh install-cftunnel.sh uninstall.sh lib/*.sh libexec/*.sh packages/tui/scripts/*.sh tests/test_*.sh tests/user-systemd/*.sh; do
+            bash -n "$script"
+          done
+          if command -v zsh >/dev/null 2>&1; then
+            zsh -n cf-ssh-diagnose.zsh
+          fi
+          ./tests/run.sh

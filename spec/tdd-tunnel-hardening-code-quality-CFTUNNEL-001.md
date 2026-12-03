@@ -6,6 +6,7 @@
 > **Status:** Draft (awaiting review)
 > **Date:** 2026-05-23
 > **Author:** Rodrigo Nascimento
+> **Precedence note:** Global installation paths, system-wide `/etc/systemd/system` units, and `sudo` requirements in this historical spec are superseded by [`tdd-user-systemd-zero-sudo-CFTUNNEL-020.md`](tdd-user-systemd-zero-sudo-CFTUNNEL-020.md). All unrelated hardening, DNS fallback, private YAML, and security requirements remain active.
 
 ---
 

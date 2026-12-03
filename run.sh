@@ -5,12 +5,16 @@ set -euo pipefail
 # Source code lives in lib/*.sh — this file is the entry-point dispatcher.
 
 # ===== Config ================================================================
-RUN_USER="${RUN_USER:-$USER}"
-HOME_DIR="$(getent passwd "$RUN_USER" | cut -d: -f6 2>/dev/null || echo "$HOME")"
+# Current-user paths only (CFTUNNEL-020). Never borrow another user's home,
+# runtime directory, or D-Bus session; cross-user RUN_USER is rejected.
+HOME_DIR="${HOME:-}"
+if [[ -z "$HOME_DIR" ]]; then
+	HOME_DIR="$(getent passwd "$EUID" | cut -d: -f6 2>/dev/null || true)"
+fi
 CLOUDFLARED_BIN="$(command -v cloudflared || true)"
 ZONE=""
 BASE_DIR="$HOME_DIR/.cloudflared"
-SYSTEMD_TPL="/etc/systemd/system/cloudflared@.service"
+SYSTEMD_TPL="${XDG_CONFIG_HOME:-$HOME_DIR/.config}/systemd/user/cloudflared@.service"
 DEFAULT_ZONE_FILE="$HOME_DIR/.cloudflared/.default_zone"
 
 # ===== Source modules (dependency order) =====================================
@@ -19,12 +23,25 @@ source "$SCRIPT_DIR/lib/common.sh"
 source "$SCRIPT_DIR/lib/dns.sh"
 source "$SCRIPT_DIR/lib/cloudflared.sh"
 source "$SCRIPT_DIR/lib/zone.sh"
+source "$SCRIPT_DIR/lib/service.sh"
+source "$SCRIPT_DIR/lib/service-install.sh"
+source "$SCRIPT_DIR/lib/service-probe.sh"
+source "$SCRIPT_DIR/lib/service-readiness.sh"
+source "$SCRIPT_DIR/lib/service-launcher.sh"
+source "$SCRIPT_DIR/lib/service-ops.sh"
 source "$SCRIPT_DIR/lib/tunnel.sh"
 source "$SCRIPT_DIR/lib/contracts.sh"
 source "$SCRIPT_DIR/lib/health.sh"
 source "$SCRIPT_DIR/lib/zone-remove.sh"
 source "$SCRIPT_DIR/lib/tui-runtime.sh"
 source "$SCRIPT_DIR/lib/upgrade.sh"
+
+# Heavy publication/staging modules loaded lazily for cloudflared-update.
+load_service_boundary() {
+	source "$SCRIPT_DIR/lib/service-transaction.sh"
+	source "$SCRIPT_DIR/lib/service-install-stage.sh"
+	source "$SCRIPT_DIR/lib/service-update.sh"
+}
 
 # ===== Help text =============================================================
 print_usage() {
@@ -44,15 +61,16 @@ Commands:
   remove        --name NAME
   start|stop|status|logs   --name NAME
   list          List local hostname routes in the active zone (or all zones if none)
-  health        Check local tunnel configuration, systemd, and DNS state
+  health        Check local tunnel configuration, user systemd, and DNS state
+  service check Check per-user systemd readiness and prerequisites (--output text|json)
   capabilities  Show supported machine-readable contract operations
-  privilege     Check cached sudo availability for future TUI mutations
+  privilege     Deprecated alias for 'service check --output json'
   tui-dev       Launch the checkout's operational Ink/Bun TUI
   tui           Launch the installed production TUI (bundled runtime)
   log           Query local structured activity events
   version       Show the cftunnel version and exit
   upgrade       Update cftunnel itself to the latest release
-  cloudflared-update  Update the cloudflared dependency to the latest version
+  cloudflared-update  Update the managed cloudflared to the latest version (no sudo)
   zone          Manage persistent default zone and authentication
 
 Zone commands:
@@ -214,6 +232,11 @@ capabilities)
 	op_capabilities
 	exit 0
 	;;
+service)
+	[[ "${1:-}" == "check" && $# -eq 1 ]] || die "Usage: cftunnel service check [--output text|json]"
+	op_service_check
+	exit 0
+	;;
 privilege)
 	[[ "${1:-}" == "check" && $# -eq 1 ]] || die "Usage: cftunnel privilege check --output json"
 	op_privilege_check
@@ -337,6 +360,13 @@ fi
 
 [[ "${CFTUNNEL_SKIP_MAIN:-}" == "1" ]] && return 0
 
+# Prefer the installed ownership-record cloudflared binary over interactive PATH
+# (CFTUNNEL-020 §3.2) so CLI commands and the service launcher use the same binary.
+if _recorded_cloudflared="$(service_ops_recorded_cloudflared 2>/dev/null)"; then
+	CLOUDFLARED_BIN="$_recorded_cloudflared"
+fi
+unset _recorded_cloudflared
+
 emit_operation_event() {
 	local status="$1" event_level=success outcome="completed" operation="$cmd"
 	case "$cmd" in
@@ -436,7 +466,10 @@ health)
 	json_enabled || die "health requires --output json"
 	op_health
 	;;
-cloudflared-update) update_cloudflared ;;
+cloudflared-update)
+	load_service_boundary
+	op_cli_update
+	;;
 zone) op_zone "$@" ;;
 -h | --help | "") print_usage ;;
 *)

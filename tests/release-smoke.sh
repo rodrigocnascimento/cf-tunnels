@@ -22,7 +22,7 @@ if [[ "${1:-}" == --candidate && $# -eq 1 ]]; then
 	task_candidate_dir="$(mktemp -d /tmp/cftunnel-smoke-candidate.XXXXXX)"
 	# Only package application files; do not mount the checkout, home, or secrets.
 	tar -czf "$task_candidate_dir/cftunnel-linux-$task_arch.tar.gz" --transform='s,^,cf-tunnels/,' -C "$PROJECT_DIR" \
-		run.sh install.sh uninstall.sh VERSION lib packages/tui/package.json \
+		run.sh install.sh uninstall.sh VERSION lib libexec packages/tui/package.json \
 		packages/tui/dist/cftunnel-runtime packages/tui/dist/cftunnel-runtime.manifest.json
 	(cd "$task_candidate_dir" && sha256sum "cftunnel-linux-$task_arch.tar.gz") > "$task_candidate_dir/cftunnel-linux-$task_arch.tar.gz.sha256"
 	cp "$PROJECT_DIR/install-cftunnel.sh" "$task_candidate_dir/install-cftunnel.sh"
@@ -41,4 +41,18 @@ for attempt in {1..30}; do
 	if podman exec "$task_container" systemctl is-system-running 2>/dev/null | grep -Eq '^(running|degraded)$'; then break; fi
 	sleep 1
 done
-podman exec "$task_container" sudo --login --user node bash /opt/cftunnel-smoke-check.sh
+# Fixture-only container administration: start UID 1200's user manager before
+# entering the unprivileged account. Product execution runs with zero sudo.
+podman exec "$task_container" loginctl enable-linger 1200
+for attempt in {1..30}; do
+	if podman exec --user 1200 --env XDG_RUNTIME_DIR=/run/user/1200 --env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1200/bus \
+		"$task_container" systemctl --user show --property=Version --value >/dev/null 2>&1; then break; fi
+	sleep 1
+done
+podman exec --user 1200 \
+	--env HOME=/home/cftunnel \
+	--env USER=cftunnel \
+	--env LOGNAME=cftunnel \
+	--env XDG_RUNTIME_DIR=/run/user/1200 \
+	--env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1200/bus \
+	"$task_container" bash /opt/cftunnel-smoke-check.sh

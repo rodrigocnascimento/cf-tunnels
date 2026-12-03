@@ -5,6 +5,7 @@
 > **Version:** 0.5.4 → 0.6.0
 > **Status:** Approved for implementation
 > **Date:** 2026-09-24
+> **Precedence note:** System-manager `systemctl` queries and `sudo -n -v` checks in this spec are superseded by [`tdd-user-systemd-zero-sudo-CFTUNNEL-020.md`](tdd-user-systemd-zero-sudo-CFTUNNEL-020.md) (per-user `systemctl --user`, `manager: "user"`, and `service.check`). Read-only JSON contract envelope and observability guarantees remain active.
 
 ---
 

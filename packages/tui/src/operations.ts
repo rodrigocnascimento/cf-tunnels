@@ -1,4 +1,4 @@
-import type {ActivityLogEvent, CapabilityData, Health, HostnamePlan, HostnameRemovalPlan, Inventory, JsonResponse, ZoneContext, ZoneInventory, ZoneRemovalPlan, ZoneUse} from "./contracts.js";
+import type {ActivityLogEvent, CapabilityData, Health, HostnamePlan, HostnameRemovalPlan, Inventory, JsonResponse, ServiceCheckData, ZoneContext, ZoneInventory, ZoneRemovalPlan, ZoneUse} from "./contracts.js";
 import {activityDetails} from "./activity.js";
 
 export interface ProcessRunner {
@@ -22,6 +22,7 @@ export class BunProcessRunner implements ProcessRunner {
 
 export interface TuiOperations {
 	capabilities(): Promise<CapabilityData>;
+	serviceCheck?(): Promise<ServiceCheckData>;
 	zoneCurrent(): Promise<ZoneContext>;
 	zoneList(): Promise<ZoneInventory>;
 	zoneUse(zone: string): Promise<ZoneUse>;
@@ -47,6 +48,10 @@ export class CftunnelOperations implements TuiOperations {
 
 	async capabilities() {
 		return this.call<CapabilityData>("capabilities", ["capabilities", "--output", "json"]);
+	}
+
+	async serviceCheck() {
+		return this.call<ServiceCheckData>("service.check", ["service", "check", "--output", "json"]);
 	}
 
 	async zoneCurrent() {

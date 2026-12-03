@@ -83,7 +83,7 @@ zone_remove_assert_dir() {
 }
 
 zone_remove_unit_name() {
-	printf 'cloudflared@%s_%s.service\n' "${1:-}" "${2:-}"
+	service_unit_for "${1:-}" "${2:-}" 2>/dev/null || printf 'cloudflared@%s_%s.service\n' "${1:-}" "${2:-}"
 }
 
 zone_remove_url_encode() {
@@ -132,11 +132,7 @@ zone_remove_fail() {
 }
 
 zone_remove_systemctl() {
-	if [[ $EUID -eq 0 ]]; then
-		systemctl "$@"
-	else
-		sudo systemctl "$@"
-	fi
+	service_user_command "$@"
 }
 
 # Build the complete removal inventory as JSON. Read-only: no sudo, no
@@ -246,7 +242,8 @@ zone_remove_inventory() {
 			credential: {state: $credential_state},
 			default_zone: {current: (if $default_zone == "" then null else $default_zone end), will_clear: $will_clear},
 			dns: {mode: $dns_mode, token_present: $token_present, records: $records},
-			privilege: {sudo_required: (($euid != 0) and ($tunnel_count > 0))},
+			service_manager: "user",
+			privilege: {sudo_required: false},
 			warnings: $warnings
 		}'
 }
@@ -466,15 +463,11 @@ zone_remove_apply() {
 			zone_id="$(zone_remove_resolve_zone_id "$canonical")" || zone_remove_fail "could not resolve the Cloudflare zone id for '$canonical'; no zone state was changed"
 		fi
 
-		if [[ $EUID -ne 0 ]]; then
-			sudo -v || zone_remove_fail "needs sudo permission; no zone state was changed"
-		fi
-
 		while IFS= read -r unit; do
 			[[ -n "$unit" ]] || continue
 			zone_remove_note "[+] stopping and disabling ${unit}"
 			if ! zone_remove_systemctl disable --now "$unit"; then
-				echo "[!] warning: could not stop or disable ${unit}" >&2
+				zone_remove_fail "could not stop or disable user service '${unit}'; no tunnel or local files were deleted"
 			fi
 		done < <(jq -r '.tunnels[].unit' <<< "$plan_json")
 	fi
@@ -509,6 +502,8 @@ zone_remove_apply() {
 		if [[ -n "$credential" && "$credential" != "null" ]]; then
 			rm -f -- "$credential" || zone_remove_fail "could not remove $credential"
 		fi
+		unit="$(jq -r '.unit' <<< "$row")"
+		service_ops_unrecord_unit "$unit" 2>/dev/null || true
 		zone_remove_progress_note "tunnel '${name}' local files removed"
 		removed_tunnels="$(jq -cn --argjson removed "$removed_tunnels" --arg name "$name" '$removed + [$name]')"
 	done < <(jq -c '.tunnels[]' <<< "$plan_json")

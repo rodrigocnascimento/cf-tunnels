@@ -15,7 +15,7 @@
 _CFTUNNEL_UPGRADE_LOADED=1
 
 # Entry link created by install.sh; resolved to learn the selected version.
-CFTUNNEL_UPGRADE_LINK="${CFTUNNEL_UPGRADE_LINK:-/usr/local/bin/cftunnel}"
+CFTUNNEL_UPGRADE_LINK="${CFTUNNEL_UPGRADE_LINK:-$HOME/.local/bin/cftunnel}"
 
 # The release installer ships inside every bundle, next to run.sh. Overridable
 # seam for tests.

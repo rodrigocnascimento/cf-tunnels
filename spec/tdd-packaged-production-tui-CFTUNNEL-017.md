@@ -4,6 +4,7 @@
 > **Title:** Packaged Production TUI Artifact and Launcher
 > **Status:** Implemented for Linux x64/arm64 release bundles; release workflow pending first tagged run
 > **Date:** 2026-09-25
+> **Precedence note:** Global `/usr/local/bin` installation paths and `sudo` bootstrap assumptions in this spec are superseded by [`tdd-user-systemd-zero-sudo-CFTUNNEL-020.md`](tdd-user-systemd-zero-sudo-CFTUNNEL-020.md) (per-user paths under `~/.local/bin` and `~/.local/share/cftunnel`). Packaged runtime verification, version/hash matching, and release archive checks remain active.
 
 ---
 

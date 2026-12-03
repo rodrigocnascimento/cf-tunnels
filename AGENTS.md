@@ -15,6 +15,15 @@ Bash CLI for managing Cloudflare Tunnels with per-tunnel systemd services and a 
 
 ## Project Type
 
+- **Per-user systemd architecture (CFTUNNEL-020):** `spec/tdd-user-systemd-zero-sudo-CFTUNNEL-020.md`
+  and `spec/evidence-user-systemd-CFTUNNEL-020.md` record the migration from
+  system services + `sudo` to per-user `systemd --user` with zero privilege
+  escalation (`sudo`/`su`/`doas`/`pkexec`/`run0` are forbidden in all shipped
+  code and gated in CI). All shipped commands (`run.sh`, `install.sh`,
+  `install-cftunnel.sh`, `uninstall.sh`, `cf-ssh-diagnose.zsh`, `lib/`,
+  `libexec/`, and `packages/tui/`) run strictly inside the invoking user's
+  account.
+
 The hardened management core is Bash. The operational TUI lives in
 `packages/tui/` and uses Ink + React/TypeScript on Bun; it is a separate
 subprocess client of cftunnel's JSON contracts. Explicitly confirmed changes
@@ -35,8 +44,10 @@ invoke systemd directly. Core verification is manual +
 ## Verification & Testing
 
 - Syntax check: `bash -n run.sh`
-- Test suite: `cd tests && ./run.sh` (functions, zones, credential transactions and binding, safe removal, zone removal/teardown, fail-closed remote discovery, local listing, parser, version reporting, YAML, logging, and installer regressions)
+- Test suite: `cd tests && ./run.sh` (functions, zones, credential transactions and binding, safe removal, zone removal/teardown, fail-closed remote discovery, local listing, parser, version reporting, YAML, logging, service readiness/hardening probes, upgrade/update, and installer regressions)
 - Test suite with full output: `cd tests && ./run.sh --verbose`
+- The user-service socket fixtures in `tests/test_service.sh` require Python 3
+  for verification only; Python is not a shipped runtime dependency.
 - Makefile phases: `make smoke`, `make unit`, `make integration`, `make cli`, `make all`
 - Validate by running `cftunnel list` or creating a test tunnel with `cftunnel add`.
 - If modifying scripts, always run `bash -n <file>` before executing.
@@ -52,7 +63,7 @@ invoke systemd directly. Core verification is manual +
 ## Architecture
 
 - **One tunnel = one YAML** in `~/.cloudflared/zones/<domain>/<name>.yml`
-- **Systemd template:** `/etc/systemd/system/cloudflared@.service` (created by `install.sh`)
+- **Systemd template:** per-user template at `$XDG_CONFIG_HOME/systemd/user/cloudflared@.service` (default `~/.config/systemd/user/`), invoking packaged `libexec/run-tunnel.sh` via `systemctl --user` (zero `sudo`).
 - **Zone isolation:** `--zone <name>` stores configs under `~/.cloudflared/zones/<domain>/`
 - **Persistent default zone:** stored canonically in mode-`600` `~/.cloudflared/.default_zone`; every persistence path first creates the matching zone directory
 - **Unit naming:** `cloudflared@${zone-slug}_${name}.service` (or `cloudflared@${name}.service` without zone). `_` is the zone separator to avoid parsing conflicts with hyphens in names.
@@ -70,9 +81,9 @@ invoke systemd directly. Core verification is manual +
 - **Credential secrecy and binding** — never print token/PEM contents or remote account output. Zone `cert.pem` and `zone.json` must both be mode `600`; verify canonical metadata and the SHA-256 fingerprint before invoking `cloudflared`.
 - **Isolated login and root preservation** — run `cloudflared tunnel login` with a mode-`700` temporary `HOME`, clean it on every exit/signal path, and verify the real root `~/.cloudflared/cert.pem` was not created, removed, or changed even when login returns non-zero.
 - **Recoverable credential replacement** — stage and secure both credential files, publish a durable private transaction containing the previous pair before changing either live file, and retire it only after both replacements succeed. Recover a published transaction before credential use; retain it if recovery is incomplete so the next command can retry. Never replace only one side intentionally.
-- **Hostname containment** — with an active zone, accept only the apex, valid DNS subdomains, or `*` as the complete leftmost label. Reject malformed and cross-zone hostnames before sudo or external/file side effects.
+- **Hostname containment** — with an active zone, accept only the apex, valid DNS subdomains, or `*` as the complete leftmost label. Reject malformed and cross-zone hostnames before systemd or external/file side effects.
 - **Fail-closed tunnel discovery** — `add` must distinguish a successful empty exact-name response from DNS, network, authentication, API, or JSON failure. Validate remote UUIDs before forming paths; never create on uncertain discovery, and never continue to YAML/DNS/systemd after an uncertain create result. A discovered tunnel with no local credential belongs to another host: never reuse it, offer a host-scoped name (`<derived>-<server-hostname>`), and fail closed if that name is also taken.
-- **Fail-closed hostname ownership and rollback** — before `sudo` and before any create, `op_add_dns_preflight` fails closed only when `dig`/`host` positively prove the hostname resolves to a *different* tunnel's `<uuid>.cfargotunnel.com`; missing tooling, `--no-dns` and non-tunnel/ proxied records fall through. When the ingress/DNS step fails after this run created the tunnel, `rollback_created_add` deletes that tunnel and removes the YAML and `<UUID>.json` written by the run, and never touches a pre-existing tunnel. A propagation timeout or decline after the CNAME exists is reported without rollback.
+- **Fail-closed hostname ownership and rollback** — before readiness checks and before any create, `op_add_dns_preflight` fails closed only when `dig`/`host` positively prove the hostname resolves to a *different* tunnel's `<uuid>.cfargotunnel.com`; missing tooling, `--no-dns` and non-tunnel/proxied records fall through. When the ingress/DNS step fails after this run created the tunnel, `rollback_created_add` deletes that tunnel and removes the YAML and `<UUID>.json` written by the run, and never touches a pre-existing tunnel. A propagation timeout or decline after the CNAME exists is reported without rollback.
 - **`dig`/`host` are optional** — they power DNS verification in `add` and `health` only. `install.sh` warns (never fails) when both are missing, naming the distro package.
 - **Fail-closed removal** — verify active-zone credential binding before stopping a service, and never delete local YAML/UUID credentials when Cloudflare tunnel deletion fails.
 - **Zone removal never infers its target** — `zone remove <domain>` requires the canonical domain as an argument, never the active `--zone` or `.default_zone`, and deletes a DNS record only when both its name and its `<uuid>.cfargotunnel.com` content match that zone's tunnels. It stops at the first remote failure, preserving that tunnel's local files, and removes the zone directory and default pointer only after every tunnel is gone.
@@ -94,14 +105,14 @@ If no `dig`/`host`, the `cfargotunnel.com` check is skipped gracefully; DNS stil
 1. Validate flags (`--hostname`, `--type`, `--service`, type/protocol match)
 2. Derive tunnel name from domain+type if `--name` not given and show the confirmation preview
 3. Perform a read-only exact-name discovery; stop on request, JSON, ambiguity, or UUID failure
-4. If discovery finds a tunnel whose credential is not local (created on another host), offer a host-scoped name `<derived>-<server-hostname>`; never reuse the foreign tunnel. `--yes` uses the suggested name automatically and announces it; an unresolvable conflict fails closed with an explicit `--name` command. This runs before sudo.
-5. Best-effort DNS ownership preflight (before sudo): refuse to continue when `dig`/`host` prove the hostname already points to a different tunnel; otherwise fall through.
-6. Obtain sudo authorization, then create only after a successful empty discovery
+4. If discovery finds a tunnel whose credential is not local (created on another host), offer a host-scoped name `<derived>-<server-hostname>`; never reuse the foreign tunnel. `--yes` uses the suggested name automatically and announces it; an unresolvable conflict fails closed with an explicit `--name` command.
+5. Best-effort DNS ownership preflight: refuse to continue when `dig`/`host` prove the hostname already points to a different tunnel; otherwise fall through.
+6. Verify per-user systemd readiness (`service_ops_require_start_readiness`), then create only after a successful empty discovery (zero `sudo`).
 7. Reuse the validated discovery/create UUID and locate its credential JSON
 8. Write YAML (quoted values, `chmod 600`)
 9. Validate ingress, then create the CNAME route. If this fails and this run created the tunnel, roll back that tunnel plus the YAML/credential the run wrote; a pre-existing tunnel is never deleted.
 10. Wait up to 30s for propagation (no rollback here: the route already exists). `--no-dns` skips all DNS steps.
-11. Enable & start systemd service
+11. Record the unit in `ownership.json` and enable & start the user systemd service (`systemctl --user`)
 
 ## Flags & Behavior
 
@@ -109,7 +120,11 @@ If no `dig`/`host`, the `cfargotunnel.com` check is skipped gracefully; DNS stil
 - `--zone <name>` — operates inside an isolated zone directory.
 - `--persist` — combined with `--zone`, saves it as the default persistent zone.
 - `zone login` — authenticates in an isolated home, validates the token, performs a suppressed read-only authentication probe, and transactionally installs `cert.pem` plus `zone.json`.
-- `cloudflared-update` — explicitly updates the `cloudflared` binary to the latest release (renamed from `cli-update`, which no longer exists).
+- `cloudflared-update` — atomically updates the *managed* `cloudflared` copy through the
+  user-systemd publication boundary (`lib/service-update.sh`) (renamed from `cli-update`, which no longer exists). It requires an
+  installed user record with a managed dependency, refuses root and borrowed
+  dependencies, never restarts running units (it reports pending restarts) and
+  never reloads the user manager. The legacy sudo-based update was removed.
 - `upgrade` — updates cftunnel itself. It reuses `install-cftunnel.sh` to download, verify and install the latest release and replace the current installation, then reports the version now in use. It is dispatched before zone loading and dependency checks, so it stays usable with a broken local state.
 - `version` / `--version` — reports the cftunnel application version from `VERSION`; it does not report or update `cloudflared`.
 - `list` — reads hostname routes only from zone YAML files. An active zone scans that zone; no active zone scans all `zones/*/*.yml`. Root-level YAML and the Cloudflare API are not used.
@@ -121,12 +136,27 @@ Normal commands do not perform an automatic dependency-version probe. The old pr
 
 ## Security Hardening in Systemd Template
 
-The `install.sh` template includes these directives (do not remove):
-- `NoNewPrivileges=true`, `PrivateTmp=true`
+The user template generated by `lib/service-launcher.sh` includes these directives (do not remove):
+- `PrivateUsers=true`, `NoNewPrivileges=true`, `PrivateTmp=true`
 - `RestrictAddressFamilies=AF_INET AF_INET6`
 - `RestrictRealtime=true`
 - `MemoryMax=256M`, `LimitNOFILE=65536`
-- `Restart=on-failure` with `StartLimitIntervalSec=30` / `StartLimitBurst=5`
+- `Restart=on-failure`, `RestartSec=10`, `RestartPreventExitStatus=78` with `StartLimitIntervalSec=30` / `StartLimitBurst=5`
+
+## Per-User systemd Boundary
+
+- Publication and recovery must use `service_install_publish` / `service_install_recover` (`lib/service-transaction.sh`), which acquire the shared user lock. Never call locked callbacks from an operational command directly.
+- `flock`, Linux `/proc` and GNU `sync -f` are required by this boundary. Do not replace durable backups/intent with a trap-only rollback or silently bypass a pending transaction.
+- Preserve private recovery state on corruption, damaged backups or external edits; never widen artifact paths or use wildcard service deletion to make recovery succeed.
+- `lib/service-install.sh` derives effective per-unit ownership from the user manager (`service_install_unit_effective_state`: `owned`/`unmanaged`/`conflicting`/`missing`/`unknown`, with boot enablement tracked separately). An unqueryable manager is `unknown`, never absence or success.
+- The packaged `libexec/run-tunnel.sh` starts only an exact recorded instance using its private UUID JSON (mode `400` or `600`) and recorded `CLOUDFLARED_BIN`. It must not load zone/default/account state, recover transactions or invoke systemd/Cloudflare management APIs.
+- Keep `PrivateUsers=true`. Its overflow-owned root paths require private outside-namespace `root_paths` metadata captured by `service_stage_candidate` matching path, mode, device and inode in the exact self-UID namespace. Never globally accept overflow UID ownership or inherited namespace proof.
+- Readiness and effective-hardening (`lib/service-probe.sh`, `lib/service-readiness.sh`) cache mode-600, context-bound evidence and are revalidated, never re-run, by read-only commands; results are tri-state (`supported`/`unsupported`/`unknown`) and `unknown` never passes.
+- `lib/service-install-stage.sh` stages managed/borrowed `cloudflared`, performs read-only legacy inventory, reports PATH state, and assembles candidate records with preserved units/artifacts. A managed→borrowed downgrade fails closed (`dependency_adoption_required`).
+- `install.sh` and `install-cftunnel.sh` are user-only: they reject root, refuse when a legacy global install is present, require an available user manager, run explicit own-user `service_linger_enable`, verify the bundled runtime, stage/publish transactionally, and never write `/etc`/`/usr/local` or invoke `sudo`.
+- `lib/service-update.sh` (`cloudflared-update`) is atomic, lock-protected and recoverable, requires a `managed` dependency, preserves template/pointers/link, performs no `daemon-reload`, and reports active units needing an explicit `systemctl --user restart`.
+- `lib/service-ops.sh` wires the operational CLI (`run.sh`, `lib/tunnel.sh`, `lib/contracts.sh`, `lib/health.sh`, `lib/zone-remove.sh`, `lib/upgrade.sh`) and `uninstall.sh` to `systemctl --user`, `service check`, deprecated `privilege check` alias, `ownership.json` unit registration, boot-readiness warnings, non-fatal failure activity events, and own-user `journalctl --user`.
+- Regressions live across `tests/test_service*.sh`, `tests/test_install.sh`, `tests/test_uninstall.sh`, `tests/test_update.sh`, `tests/test_ssh_diagnose.sh`, `tests/test_zero_elevation.sh`, `tests/user-systemd/run.sh`, and `tests/release-smoke.sh --candidate`.
 
 ## When Modifying Scripts
 
@@ -142,7 +172,7 @@ The `install.sh` template includes these directives (do not remove):
 
 - Do not assume `dig` is installed — the fallback chain must remain intact.
 - Do not unquote YAML heredoc values — any YAML special char (`*`, `&`, `!`, `{`, `[`) will break parsing.
-- `uninstall.sh` must stop `cloudflared@*` services **before** removing the systemd template (v0.2.0 fix).
+- `uninstall.sh` must stop only the exact recorded user units from `ownership.json` **before** removing the user systemd template (never wildcard `cloudflared@*`).
 - The `--zone` flag can appear anywhere in the command line; the parser extracts it in a first pass before the main `case` logic.
 - **`(( i++ ))` + `set -e`** — bash arithmetic `(( 0 ))` returns exit code 1 (falsy), which triggers `set -e` and kills the script. Always use `(( i++ )) || true` in loops when `errexit` is active.
 - **`die()` inside `$(...)`** — command substitutions run in a subshell, and `errexit` may be disabled when the caller is tested by `if`/`||`. Always propagate validator assignments explicitly, for example `value="$(validate ...)" || return 1`, so failure cannot continue with an empty value.
