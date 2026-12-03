@@ -104,6 +104,26 @@ test_service_stage_legacy_state_unknown_when_manager_unqueryable() {
 	assert_eq unknown "$(jq -r .system_units <<< "$state")"
 }
 
+test_service_stage_legacy_state_allows_owned_cftunnel_link_and_zero_unit_files() {
+	stage_fixture
+	export CFTUNNEL_SERVICE_GLOBAL_TEMPLATE="$HOME/legacy/cloudflared@.service"
+	mkdir -p "$CFTUNNEL_SERVICE_BIN_DIR"
+	printf '#!/bin/sh\n' > "$CFTUNNEL_SERVICE_BIN_DIR/cftunnel"
+	chmod 755 "$CFTUNNEL_SERVICE_BIN_DIR/cftunnel"
+	export PATH="$CFTUNNEL_SERVICE_BIN_DIR:$PATH"
+	# systemd 255+ exits 1 with "0 unit files listed." when no unit matches the glob.
+	service_stage_system_unit_files() {
+		printf 'UNIT FILE STATE PRESET\n\n0 unit files listed.\n'
+		return 1
+	}
+	local state
+	state="$(service_stage_legacy_state)"
+	assert_eq owned "$(jq -r .cftunnel_link <<< "$state")"
+	assert_eq absent "$(jq -r .system_template <<< "$state")"
+	assert_eq absent "$(jq -r .system_units <<< "$state")"
+	assert_eq false "$(jq -r .legacy_present <<< "$state")"
+}
+
 test_service_stage_path_state_guides_without_editing() {
 	stage_fixture
 	local state
