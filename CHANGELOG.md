@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.21.0] - 2026-12-03
 
 ### Added
 - **Per-user systemd backend with zero `sudo` (CFTUNNEL-020):**
@@ -45,6 +45,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cf-ssh-diagnose.zsh` runs without `sudo`, reports unreadable `sshd -T` as an
   explicit `[SKIP]` check with `--expected-port` support, inspects per-tunnel
   `systemctl --user` units, and writes private mode-600 redacted dumps.
+
+### Fixed
+- `libexec/run-tunnel.sh` accepts private mode-`400` tunnel UUID credential files
+  written by `cloudflared tunnel create` in addition to mode-`600`.
+- Fresh installations capture outside-namespace `root_paths` metadata during
+  staging so `PrivateUsers=true` user services validate root ancestors on first
+  launch.
 
 ## [0.20.0] - 2026-10-19
 
