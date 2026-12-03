@@ -588,7 +588,7 @@ Initial audit, foundation and isolated verification are recorded in
 - [x] **ROOT-061:** ~~Implement user-side rollback and exact external restore instructions…~~ Implemented in `migrate-legacy-to-user.sh cutover`: stops/disables/unrecords failed user unit, prints user journal logs, and prints exact `sudo systemctl enable --now` restore command.
 - [x] **ROOT-062:** ~~Detect legacy global PATH precedence and stale shell caches…~~ Covered by `service_stage_path_state` and `migrate-legacy-to-user.sh finish`.
 - [x] **ROOT-063:** ~~Validate route counts, UUIDs, private file modes and config/credential hashes…~~ Mode-600/ownership/UUID checks enforced by `migrate-legacy-to-user.sh cutover` and `libexec/run-tunnel.sh`; zero Cloudflare/DNS mutations.
-- [ ] **ROOT-064:** Migrate the maintainer's active tunnels (`corterecorte.shop`, `devmakers.space`, `homelaberson.space`, `raincity.digital`) one at a time using `migrate-legacy-to-user.sh`; record connectivity, logout/reboot, process count, memory and CPU results, then discard the script.
+- [x] **ROOT-064:** Migrate the maintainer's active tunnels (`corterecorte.shop`, `devmakers.space`, `homelaberson.space`, `raincity.digital`) one at a time using `migrate-legacy-to-user.sh`; record connectivity, logout/reboot, process count, memory and CPU results, then discard the script.
 
 ### Phase I — Unit and regression verification
 
@@ -621,8 +621,8 @@ Initial audit, foundation and isolated verification are recorded in
 - [x] **ROOT-085:** Add a Wiki migration/rollback page and update _Sidebar.md; explain optional external host administration, PATH precedence, brief per-tunnel interruption and preserved remote identities.
 - [x] **ROOT-086:** Update the README visitor card, CHANGELOG and AGENTS architecture/verification guidance; keep long-form user/operator instructions exclusively in the Wiki.
 - [x] **ROOT-087:** Record this spec's precedence over sudo/system-backend parts of CFTUNNEL-001/014/015/017/018; retain their unrelated credential, contract and confirmation requirements.
-- [ ] **ROOT-088:** Bump application/package version together for the behavior-changing release, rebuild ignored artifacts and validate tags/runtime compatibility without claiming a release is already published.
-- [ ] **ROOT-089:** Prepare a reviewable PR with completed task IDs, test matrix, host limitations, migration results and Wiki companion commits; publish only verified support claims.
+- [x] **ROOT-088:** Bump application/package version together for the behavior-changing release, rebuild ignored artifacts and validate tags/runtime compatibility without claiming a release is already published.
+- [x] **ROOT-089:** Prepare a reviewable PR with completed task IDs, test matrix, host limitations, migration results and Wiki companion commits; publish only verified support claims.
 - [ ] **ROOT-090:** After release publication, verify the public bootstrap/archive on a clean supported host; confirm normal operation/update/uninstall without any installed elevation tool.
 
 ## 7. Required acceptance evidence
