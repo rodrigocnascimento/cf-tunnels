@@ -103,7 +103,7 @@ service_stage_system_unit_files() {
 # install; they route the operator to explicit migration instead. System-manager
 # unavailability is reported as unknown, never as absence.
 service_stage_legacy_state() {
-	local link_state template_state units_state resolved listing
+	local link_state template_state units_state resolved listing rc=0
 	resolved="$(command -v cftunnel 2>/dev/null || true)"
 	if [[ -z "$resolved" ]]; then
 		link_state=absent
@@ -120,12 +120,16 @@ service_stage_legacy_state() {
 		template_state=absent
 	fi
 	units_state=unknown
-	if listing="$(service_stage_system_unit_files 2>/dev/null)"; then
+	listing="$(service_stage_system_unit_files 2>/dev/null)" || rc=$?
+	if [[ "$rc" -eq 0 ]]; then
 		if [[ "$listing" == *"cloudflared@"* ]]; then units_state=present; else units_state=absent; fi
+	elif [[ "$rc" -eq 1 && "$listing" == *"0 unit files listed."* ]]; then
+		# systemd 255+ exits 1 when a pattern matches zero unit files.
+		units_state=absent
 	fi
 	jq -cn --arg link "$link_state" --arg template "$template_state" --arg units "$units_state" --arg global_template "$CFTUNNEL_SERVICE_GLOBAL_TEMPLATE" \
 		'{cftunnel_link:$link,system_template:$template,system_units:$units,system_template_path:$global_template,
-		  legacy_present:($link != "absent" or $template == "present" or $units == "present")}'
+		  legacy_present:($link == "foreign" or $template == "present" or $units == "present")}'
 }
 
 # Read-only PATH/resolution state. Reports whether the owned bin directory is on

@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.1] - 2026-12-03
+
+### Fixed
+- `install.sh` and `cftunnel upgrade` no longer misclassify an already-installed
+  user-owned `~/.local/bin/cftunnel` link (`cftunnel_link: "owned"`) as a legacy
+  system-wide installation (`legacy_present` now triggers only on `foreign`
+  links, a present `/etc/systemd/system/cloudflared@.service` template, or
+  present legacy system units).
+- `service_stage_legacy_state` now recognizes `systemd` 255+ exit code 1 with
+  `0 unit files listed.` from `systemctl list-unit-files 'cloudflared@*.service'`
+  as `absent` instead of `unknown`, while genuine manager failures remain
+  `unknown`.
+
 ## [0.21.0] - 2026-12-03
 
 ### Added
