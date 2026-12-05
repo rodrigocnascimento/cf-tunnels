@@ -64,7 +64,7 @@ test_service_check_json_and_text_are_read_only_and_exit_zero() {
 	assert_contains "$out" "linger_required"
 }
 
-test_capabilities_declares_user_backend_and_deprecated_privilege_alias() {
+test_capabilities_declares_user_backend_and_omits_removed_privilege_check() {
 	OUTPUT_FORMAT=json
 	local out
 	out="$(op_capabilities)"
@@ -72,8 +72,7 @@ test_capabilities_declares_user_backend_and_deprecated_privilege_alias() {
 	assert_eq "false" "$(jq -r '.data.privilege_escalation' <<< "$out")"
 	assert_eq "true" "$(jq -r '.data.operations["service.check"].json' <<< "$out")"
 	assert_eq "true" "$(jq -r '.data.operations["service.check"].text' <<< "$out")"
-	assert_eq "true" "$(jq -r '.data.operations["privilege.check"].deprecated' <<< "$out")"
-	assert_eq "service.check" "$(jq -r '.data.operations["privilege.check"].replacement' <<< "$out")"
+	assert_eq "false" "$(jq -r '.data.operations | has("privilege.check")' <<< "$out")"
 }
 
 test_op_add_records_unit_and_activates_user_service_without_sudo() {

@@ -148,22 +148,23 @@ test_health_json_uses_local_systemd_and_dns_without_cloudflare() {
 	teardown_mock_home
 }
 
-test_privilege_check_is_non_interactive() {
+test_service_check_refresh_invokes_probe_without_sudo() {
 	OUTPUT_FORMAT=json
-	local sudo_log="$HOME/sudo.log"
-	sudo() { printf '%s\n' "$*" >> "$sudo_log"; return 0; }
+	local sudo_log="$HOME/sudo.log" probe_log="$HOME/probe.log"
+	sudo() { printf '%s\n' "$*" >> "$sudo_log"; return 99; }
+	service_resolve_paths() { return 0; }
+	service_probe_run() { printf 'refreshed\n' >> "$probe_log"; return 0; }
 	service_readiness_collect() {
-		jq -cn '{manager:"user",ready:false,reason:"linger_required",blockers:["linger_required"],checked_at:"2026-10-10T12:00:00Z",checks:{user_manager:true,linger:false,template:true,launcher:true,cloudflared:true,hardening:true,journal:true,legacy_conflict:false}}'
+		jq -cn '{manager:"user",ready:true,reason:"ready",blockers:[],checked_at:"2026-10-10T12:00:00Z",checks:{user_manager:true,linger:true,template:true,launcher:true,cloudflared:true,hardening:true,journal:true,legacy_conflict:false}}'
 	}
 
 	local output
-	output="$(op_privilege_check)"
-	assert_eq "privilege.check" "$(jq -r '.operation' <<< "$output")" "preserved operation name"
-	assert_eq "false" "$(jq -r '.data.available' <<< "$output")" "unavailable readiness"
-	assert_eq "linger_required" "$(jq -r '.data.reason' <<< "$output")" "readiness reason code"
+	output="$(op_service_check true)"
+	assert_eq "service.check" "$(jq -r '.operation' <<< "$output")" "service.check operation name"
+	assert_eq "true" "$(jq -r '.data.ready' <<< "$output")" "ready after probe refresh"
 	assert_eq "user" "$(jq -r '.data.manager' <<< "$output")" "user manager field"
-	assert_eq "true" "$(jq -r '.data.deprecated' <<< "$output")" "deprecated alias marker"
-	assert_file_not_exists "$sudo_log" "privilege.check must never invoke sudo"
+	assert_file_exists "$probe_log" "service check --refresh must run service_probe_run"
+	assert_file_not_exists "$sudo_log" "service check --refresh must never invoke sudo"
 }
 
 test_hostname_add_plan_is_local_and_identifies_reused_tunnel_restart() {

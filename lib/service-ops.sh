@@ -65,11 +65,11 @@ service_ops_format_blocker_reason() {
 	hardening_unsupported)
 		printf 'mandatory user-service hardening directives are not supported on this host\n' ;;
 	hardening_unknown)
-		printf 'effective hardening has not been verified for this host/template; run the installer or refresh probe evidence\n' ;;
+		printf "effective hardening has not been verified for this host/template; run 'cftunnel service check --refresh'\n" ;;
 	journal_unavailable)
 		printf 'own-user journal access is unavailable; configure persistent user journal storage on this host\n' ;;
 	journal_unknown)
-		printf 'own-user journal access has not been verified for this host/template\n' ;;
+		printf "own-user journal access has not been verified for this host/template; run 'cftunnel service check --refresh'\n" ;;
 	legacy_conflict)
 		printf 'a legacy system-level cloudflared unit is active or boot-enabled for a managed tunnel; retire it before cutover\n' ;;
 	legacy_state_unknown)

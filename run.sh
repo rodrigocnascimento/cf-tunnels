@@ -62,14 +62,14 @@ Commands:
   start|stop|status|logs   --name NAME
   list          List local hostname routes in the active zone (or all zones if none)
   health        Check local tunnel configuration, user systemd, and DNS state
-  service check Check per-user systemd readiness and prerequisites (--output text|json)
+  service check Check per-user systemd readiness [--refresh] [--output text|json]
   capabilities  Show supported machine-readable contract operations
-  privilege     Deprecated alias for 'service check --output json'
   tui-dev       Launch the checkout's operational Ink/Bun TUI
   tui           Launch the installed production TUI (bundled runtime)
   log           Query local structured activity events
   version       Show the cftunnel version and exit
   upgrade       Update cftunnel itself to the latest release
+  uninstall     Remove cftunnel from your user account (interactive or with flags)
   cloudflared-update  Update the managed cloudflared to the latest version (no sudo)
   zone          Manage persistent default zone and authentication
 
@@ -224,6 +224,10 @@ upgrade)
 	op_upgrade "$@"
 	exit 0
 	;;
+uninstall)
+	[[ -f "$SCRIPT_DIR/uninstall.sh" ]] || die "uninstall.sh is missing from this installation: $SCRIPT_DIR"
+	exec bash "$SCRIPT_DIR/uninstall.sh" "$@"
+	;;
 	esac
 
 case "$cmd" in
@@ -233,13 +237,17 @@ capabilities)
 	exit 0
 	;;
 service)
-	[[ "${1:-}" == "check" && $# -eq 1 ]] || die "Usage: cftunnel service check [--output text|json]"
-	op_service_check
-	exit 0
-	;;
-privilege)
-	[[ "${1:-}" == "check" && $# -eq 1 ]] || die "Usage: cftunnel privilege check --output json"
-	op_privilege_check
+	[[ "${1:-}" == "check" ]] || die "Usage: cftunnel service check [--refresh] [--output text|json]"
+	shift
+	SERVICE_CHECK_REFRESH=false
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+		--refresh) SERVICE_CHECK_REFRESH=true ;;
+		*) die "Usage: cftunnel service check [--refresh] [--output text|json]" ;;
+		esac
+		shift
+	done
+	op_service_check "$SERVICE_CHECK_REFRESH"
 	exit 0
 	;;
 tui-dev)

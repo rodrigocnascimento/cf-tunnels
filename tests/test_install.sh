@@ -60,6 +60,7 @@ install_harness() {
 	export PATH
 	install_download_cloudflared() { install_fake_cloudflared "$1"; }
 	install_reload_user_manager() { :; }
+	install_run_hardening_probe() { :; }
 	service_manager_state() { printf 'available\n'; }
 	service_linger_enable() { return 0; }
 	service_stage_legacy_state() {
@@ -254,4 +255,15 @@ test_install_standalone_sources_zone_and_common_for_existing_units() {
 		service_unit_for example.com web
 	' _ "$PROJECT_DIR")"
 	assert_eq "cloudflared@example.com_web.service" "$out"
+}
+
+test_install_runs_hardening_probe_after_publication() {
+	install_harness
+	local probe_log="$HOME/probe.log"
+	install_run_hardening_probe() { printf 'probe-ran\n' >> "$probe_log"; }
+	local target="$HOME/checkout"
+	install_fixture_target "$target" 0.22.0
+	install_main "$target"
+	assert_file_exists "$probe_log" "installer must invoke the effective hardening probe"
+	assert_contains "$(cat "$probe_log")" "probe-ran"
 }

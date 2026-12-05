@@ -51,7 +51,11 @@ test_zero_elevation_across_all_cli_entry_points() {
 	PATH="$P" CFTUNNEL_SKIP_MAIN="" "$PROJECT_DIR/run.sh" capabilities --output json | jq -e '.data.privilege_escalation == false' >/dev/null
 	PATH="$P" CFTUNNEL_SKIP_MAIN="" "$PROJECT_DIR/run.sh" service check --output json | jq -e '.operation == "service.check" and .data.manager == "user"' >/dev/null
 	PATH="$P" CFTUNNEL_SKIP_MAIN="" "$PROJECT_DIR/run.sh" service check --output text >/dev/null
-	PATH="$P" CFTUNNEL_SKIP_MAIN="" "$PROJECT_DIR/run.sh" privilege check --output json | jq -e '.operation == "privilege.check" and .data.deprecated == true' >/dev/null
+	if PATH="$P" CFTUNNEL_SKIP_MAIN="" "$PROJECT_DIR/run.sh" privilege check --output json >/dev/null 2>&1; then
+		echo "removed privilege command must fail" >&2
+		exit 1
+	fi
+	PATH="$P" CFTUNNEL_SKIP_MAIN="" "$PROJECT_DIR/run.sh" uninstall --help >/dev/null
 	PATH="$P" CFTUNNEL_SKIP_MAIN="" "$PROJECT_DIR/run.sh" zone list --output json | jq -e '.operation == "zone.list"' >/dev/null
 	PATH="$P" CFTUNNEL_SKIP_MAIN="" "$PROJECT_DIR/run.sh" --zone example.com list --output json | jq -e '.data.tunnels[0].manager == "user"' >/dev/null
 	PATH="$P" CFTUNNEL_SKIP_MAIN="" "$PROJECT_DIR/run.sh" --zone example.com health --output json | jq -e '.data.tunnels[0].systemd.manager == "user"' >/dev/null
@@ -89,6 +93,7 @@ SH
 		chmod 755 "$1"
 	}
 	install_reload_user_manager() { :; }
+	install_run_hardening_probe() { :; }
 	service_manager_state() { printf 'available\n'; }
 	service_linger_enable() { return 0; }
 	service_stage_legacy_state() {

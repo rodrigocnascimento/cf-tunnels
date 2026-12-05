@@ -127,16 +127,25 @@ op_capabilities() {
 				"tunnel.health": {json: true},
 				"hostname.add.plan": {json: true},
 				"hostname.remove.plan": {json: true},
-				"service.check": {json: true, text: true},
-				"privilege.check": {json: true, deprecated: true, replacement: "service.check"}
+				"service.check": {json: true, text: true}
 			}
 		}')"
 	json_success "capabilities" "$data"
 }
 
 op_service_check() {
+	local refresh="${1:-false}"
 	need jq
 	local data warnings='[]'
+	if [[ "$refresh" == true ]]; then
+		if ! service_ops_reject_wrong_user; then
+			warnings="$(jq -c '. + ["probe refresh skipped: run as your own regular user without a foreign RUN_USER"]' <<< "$warnings")"
+		elif ! service_resolve_paths >/dev/null 2>&1; then
+			warnings="$(jq -c '. + ["probe refresh skipped: user paths are not safe or supported on this host"]' <<< "$warnings")"
+		elif ! service_probe_run 2>/dev/null; then
+			warnings="$(jq -c '. + ["effective hardening/journal probe failed; check user systemd manager and journal availability"]' <<< "$warnings")"
+		fi
+	fi
 	data="$(service_readiness_collect)" || die "could not collect user-service readiness"
 	if json_enabled; then
 		json_success "service.check" "$data" "$warnings"
@@ -162,23 +171,4 @@ op_service_check() {
 		done < <(jq -r '.blockers[]' <<< "$data")
 	fi
 	return 0
-}
-
-# Deprecated read-only compatibility alias for `service check --output json`
-# (CFTUNNEL-020 §4 / ROOT-040). Never invokes sudo or tests a sudo cache.
-op_privilege_check() {
-	if ! json_enabled; then
-		die "privilege check requires --output json"
-	fi
-	need jq
-	local readiness available reason data warnings
-	readiness="$(service_readiness_collect)" || die "could not collect user-service readiness"
-	available="$(jq -r '.ready' <<< "$readiness")"
-	reason="$(jq -r '.reason' <<< "$readiness")"
-	data="$(jq -cn \
-		--arg reason "$reason" \
-		--argjson available "$available" \
-		'{available: $available, reason: $reason, manager: "user", deprecated: true, replacement: "service.check"}')"
-	warnings='["privilege.check is deprecated; use service.check (cftunnel service check --output json) for user-service readiness."]'
-	json_success "privilege.check" "$data" "$warnings"
 }
