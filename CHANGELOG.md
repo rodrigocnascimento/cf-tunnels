@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   automatically after publishing so fresh installations are immediately ready
   for `cftunnel add` and `cftunnel start`.
 
+### Fixed
+- `cftunnel hostname remove` (and other user-service unit actions in
+  `lib/service-ops.sh`) no longer fail with `service: wrong_user` when
+  restarting a unit after `service_ops_require_start_readiness` ran
+  `service_readiness_collect` in a subshell without populating
+  `CFTUNNEL_SERVICE_UID` in the parent shell.
+
 ### Removed
 - Removed the deprecated `cftunnel privilege` (`privilege check`) CLI command
   and its `privilege.check` entry in `capabilities`. Use
