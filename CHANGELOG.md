@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-12-04
+
+### Added
+- `cftunnel uninstall` CLI subcommand exposing the per-user uninstaller directly
+  from installed release bundles (no git checkout required), with an interactive
+  scope menu (`Only cftunnel`, `Everything (--all)`, `Custom`, `Cancel`),
+  `--all` and `--remove-releases` flags, and contextual post-uninstall guidance
+  (including how to run preserved tunnel YAMLs directly with `cloudflared`,
+  reminders about remote Cloudflare tunnels/DNS, borrowed binaries, and user
+  lingering).
+- `cftunnel service check --refresh` to explicitly run/refresh the effective
+  user-service hardening and own-user journal probe cache.
+- `install.sh` now runs the effective hardening and own-user journal probe
+  automatically after publishing so fresh installations are immediately ready
+  for `cftunnel add` and `cftunnel start`.
+
+### Removed
+- Removed the deprecated `cftunnel privilege` (`privilege check`) CLI command
+  and its `privilege.check` entry in `capabilities`. Use
+  `cftunnel service check [--output text|json]` instead.
+
 ## [0.21.2] - 2026-12-03
 
 ### Fixed
