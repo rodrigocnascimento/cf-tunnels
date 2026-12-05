@@ -49,9 +49,14 @@ command -v cloudflared
 [[ ! -e /usr/local/bin/cftunnel ]]
 [[ ! -e /etc/systemd/system/cloudflared@.service ]]
 
-cftunnel capabilities --output json | jq -e '.ok and .data.service_manager == "user" and .data.privilege_escalation == false and .data.operations["service.check"].json and .data.operations["tunnel.list"].json' >/dev/null
-cftunnel service check --output json | jq -e '.ok and .operation == "service.check" and .data.manager == "user" and .data.checks.user_manager == true and .data.checks.linger == true and .data.checks.template == true and .data.checks.launcher == true and .data.checks.cloudflared == true' >/dev/null
-cftunnel privilege check --output json | jq -e '.ok and .operation == "privilege.check" and .data.manager == "user" and .data.deprecated == true' >/dev/null
+cftunnel capabilities --output json | jq -e '.ok and .data.service_manager == "user" and .data.privilege_escalation == false and .data.operations["service.check"].json and (.data.operations | has("privilege.check") | not) and .data.operations["tunnel.list"].json' >/dev/null
+cftunnel service check --output json | jq -e '.ok and .operation == "service.check" and .data.manager == "user" and .data.ready == true and .data.checks.user_manager == true and .data.checks.linger == true and .data.checks.template == true and .data.checks.launcher == true and .data.checks.cloudflared == true and .data.checks.hardening == true and .data.checks.journal == true' >/dev/null
+cftunnel service check --refresh --output json | jq -e '.ok and .data.ready == true' >/dev/null
+if cftunnel privilege check --output json >/dev/null 2>&1; then
+	echo "removed 'privilege' command must fail" >&2
+	exit 1
+fi
+cftunnel uninstall --help >/dev/null
 cftunnel zone list --output json | jq -e '.data.zones == []' >/dev/null
 cftunnel --all-zones list --output json | jq -e '.data.tunnels == []' >/dev/null
 

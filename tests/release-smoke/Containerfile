@@ -8,12 +8,15 @@ RUN apt-get update \
         dbus-user-session \
         jq \
         libpam-systemd \
+        python3 \
         systemd \
         systemd-sysv \
         util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 1200 --create-home --shell /bin/bash cftunnel \
-    && chmod 700 /home/cftunnel
+    && chmod 700 /home/cftunnel \
+    && mkdir -p /var/log/journal \
+    && systemd-tmpfiles --create --prefix /var/log/journal
 
 ENV TERM=xterm-256color
 STOPSIGNAL SIGRTMIN+3

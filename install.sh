@@ -275,6 +275,24 @@ install_reload_user_manager() {
 	fi
 }
 
+install_run_hardening_probe() {
+	log_info "verifying effective user-service hardening and own-user journal"
+	if service_probe_run; then
+		local h_state j_state
+		h_state="$(service_probe_hardening_state_cached 2>/dev/null || printf unknown)"
+		j_state="$(service_probe_journal_state_cached 2>/dev/null || printf unknown)"
+		if [[ "$h_state" == supported && "$j_state" == available ]]; then
+			log_success "verified effective hardening and own-user journal"
+		elif [[ "$h_state" == unknown ]] && ! command -v python3 >/dev/null 2>&1; then
+			log_warning "hardening probe could not verify socket/realtime restrictions because python3 is not installed; install python3 and run 'cftunnel service check --refresh'"
+		else
+			log_warning "host readiness check reported hardening=$h_state, journal=$j_state; run 'cftunnel service check' for details"
+		fi
+	else
+		log_warning "could not complete the effective hardening/journal probe; run 'cftunnel service check --refresh' to inspect or retry"
+	fi
+}
+
 install_report_path() {
 	local state guidance
 	state="$(service_stage_path_state)" || return 0
@@ -412,6 +430,8 @@ main() {
 	if [[ "$old_template" != "$new_template" ]]; then
 		install_reload_user_manager
 	fi
+
+	install_run_hardening_probe
 
 	install_report_path
 	install_summary "$kind" "$target"

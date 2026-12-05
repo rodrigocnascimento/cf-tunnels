@@ -22,7 +22,7 @@ if [[ "${1:-}" == --candidate && $# -eq 1 ]]; then
 	task_candidate_dir="$(mktemp -d /tmp/cftunnel-smoke-candidate.XXXXXX)"
 	# Only package application files; do not mount the checkout, home, or secrets.
 	tar -czf "$task_candidate_dir/cftunnel-linux-$task_arch.tar.gz" --transform='s,^,cf-tunnels/,' -C "$PROJECT_DIR" \
-		run.sh install.sh uninstall.sh VERSION lib libexec packages/tui/package.json \
+		run.sh install.sh install-cftunnel.sh uninstall.sh VERSION lib libexec packages/tui/package.json \
 		packages/tui/dist/cftunnel-runtime packages/tui/dist/cftunnel-runtime.manifest.json
 	(cd "$task_candidate_dir" && sha256sum "cftunnel-linux-$task_arch.tar.gz") > "$task_candidate_dir/cftunnel-linux-$task_arch.tar.gz.sha256"
 	cp "$PROJECT_DIR/install-cftunnel.sh" "$task_candidate_dir/install-cftunnel.sh"

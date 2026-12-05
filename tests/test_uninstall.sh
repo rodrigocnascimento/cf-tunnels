@@ -170,3 +170,72 @@ test_uninstall_remove_auth_cleans_complete_zone_credential_pairs() {
 	assert_dir_not_exists "$HOME/.cloudflared/zones/example.com/.credential-transaction" "zone txn cleaned"
 	assert_file_exists "$HOME/.cloudflared/zones/example.com/web.yml" "tunnel YAML kept when only --remove-auth was given"
 }
+
+test_uninstall_all_flag_removes_everything_and_prints_remote_guidance() {
+	uninstall_seed_installation managed true
+	mkdir -p "$CFTUNNEL_SERVICE_STATE_DIR/probe" "$CFTUNNEL_SERVICE_STATE_DIR/logs"
+	printf '{} \n' > "$CFTUNNEL_SERVICE_STATE_DIR/probe/hardening.json"
+	printf 'cert\n' > "$HOME/.cloudflared/zones/example.com/cert.pem"
+	chmod 600 "$HOME/.cloudflared/zones/example.com/cert.pem"
+
+	local stopped=0
+	service_manager_state() { printf 'available\n'; }
+	service_install_unit_effective_state() { printf 'owned\n'; }
+	service_user_command() {
+		case "${1:-}" in
+		disable) stopped=1; return 0 ;;
+		show)
+			if [[ "$stopped" == 0 ]]; then
+				printf 'LoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=321\n'
+			else
+				printf 'LoadState=loaded\nActiveState=inactive\nSubState=dead\nUnitFileState=disabled\nMainPID=0\n'
+			fi ;;
+		esac
+	}
+
+	local out
+	out="$( ( main --all --yes ) 2>&1 )"
+
+	assert_file_not_exists "$CFTUNNEL_SERVICE_TEMPLATE" "template removed"
+	assert_file_not_exists "$CFTUNNEL_SERVICE_BIN_DIR/cloudflared" "managed cloudflared removed by --all"
+	assert_dir_not_exists "$HOME/.cloudflared" "local ~/.cloudflared removed by --all"
+	assert_dir_not_exists "$CFTUNNEL_SERVICE_DATA_DIR/releases" "release bundles removed by --all"
+	assert_dir_not_exists "$CFTUNNEL_SERVICE_STATE_DIR/probe" "probe state removed by --all"
+	assert_contains "$out" "Remote Cloudflare tunnels and DNS records were NOT deleted"
+	assert_contains "$out" "loginctl disable-linger"
+}
+
+test_uninstall_only_cftunnel_prints_direct_cloudflared_run_guidance() {
+	uninstall_seed_installation managed true
+	local stopped=0
+	service_manager_state() { printf 'available\n'; }
+	service_install_unit_effective_state() { printf 'owned\n'; }
+	service_user_command() {
+		case "${1:-}" in
+		disable) stopped=1; return 0 ;;
+		show)
+			if [[ "$stopped" == 0 ]]; then
+				printf 'LoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\nMainPID=321\n'
+			else
+				printf 'LoadState=loaded\nActiveState=inactive\nSubState=dead\nUnitFileState=disabled\nMainPID=0\n'
+			fi ;;
+		esac
+	}
+
+	local out
+	out="$( ( main --yes ) 2>&1 )"
+	assert_file_exists "$HOME/.cloudflared/zones/example.com/web.yml" "configs kept by default"
+	assert_contains "$out" "cloudflared tunnel --config"
+	assert_contains "$out" "example.com/web.yml"
+	assert_contains "$out" "Managed cloudflared was preserved"
+}
+
+test_uninstall_interactive_cancel_makes_no_changes() {
+	uninstall_seed_installation managed false
+	service_manager_state() { printf 'available\n'; }
+	local out
+	out="$(printf '4\n' | ( main ) 2>&1)"
+	assert_contains "$out" "Uninstall aborted"
+	assert_file_exists "$CFTUNNEL_SERVICE_TEMPLATE" "cancel must keep template"
+	assert_file_exists "$(service_install_record_path)" "cancel must keep ownership record"
+}

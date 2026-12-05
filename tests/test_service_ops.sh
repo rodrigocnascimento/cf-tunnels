@@ -64,7 +64,7 @@ test_service_check_json_and_text_are_read_only_and_exit_zero() {
 	assert_contains "$out" "linger_required"
 }
 
-test_capabilities_declares_user_backend_and_deprecated_privilege_alias() {
+test_capabilities_declares_user_backend_and_omits_removed_privilege_check() {
 	OUTPUT_FORMAT=json
 	local out
 	out="$(op_capabilities)"
@@ -72,8 +72,7 @@ test_capabilities_declares_user_backend_and_deprecated_privilege_alias() {
 	assert_eq "false" "$(jq -r '.data.privilege_escalation' <<< "$out")"
 	assert_eq "true" "$(jq -r '.data.operations["service.check"].json' <<< "$out")"
 	assert_eq "true" "$(jq -r '.data.operations["service.check"].text' <<< "$out")"
-	assert_eq "true" "$(jq -r '.data.operations["privilege.check"].deprecated' <<< "$out")"
-	assert_eq "service.check" "$(jq -r '.data.operations["privilege.check"].replacement' <<< "$out")"
+	assert_eq "false" "$(jq -r '.data.operations | has("privilege.check")' <<< "$out")"
 }
 
 test_op_add_records_unit_and_activates_user_service_without_sudo() {
@@ -153,6 +152,44 @@ test_op_hostname_remove_rolls_back_and_reports_rollback_failure() {
 	assert_contains "$out" "rollback restart also failed" "rollback failure must not be suppressed"
 	assert_contains "$(cat "$yaml")" 'hostname: "drop.example.com"' "original YAML must be restored"
 	assert_eq 600 "$(stat -c %a "$yaml")" "restored YAML remains mode 600"
+}
+
+test_op_hostname_remove_initializes_service_paths_before_restart() {
+	service_test_socket
+	HOME_DIR="$HOME"
+	BASE_DIR="$HOME/.cloudflared"
+	DEFAULT_ZONE_FILE="$HOME/.cloudflared/.default_zone"
+	ZONE="example.com"
+	REMOVE_HOSTNAME="drop.example.com"
+	REMOVE_YES=true
+	local yaml="$HOME/.cloudflared/zones/example.com/web.yml"
+	mkdir -p "${yaml%/*}"
+	printf '%s\n' \
+		'tunnel: 12345678-1234-1234-1234-123456789012' \
+		"credentials-file: ${yaml%/*}/12345678-1234-1234-1234-123456789012.json" \
+		'ingress:' \
+		'  - hostname: "drop.example.com"' \
+		'    service: "http://localhost:8080"' \
+		'  - hostname: "keep.example.com"' \
+		'    service: "http://localhost:8081"' \
+		'  - service: http_status:404' > "$yaml"
+	chmod 600 "$yaml"
+
+	# Simulate a fresh CLI process where parent-shell service path globals are unset.
+	unset CFTUNNEL_SERVICE_UID CFTUNNEL_SERVICE_STATE_DIR CFTUNNEL_SERVICE_TEMPLATE
+	local mock_bin="$HOME/mock-bin" sc_log="$HOME/systemctl.log"
+	install_scope_aware_systemctl "$mock_bin" "$sc_log"
+	PATH="$mock_bin:$PATH"
+	need() { return 0; }
+	cloudflared() { return 0; }
+	service_readiness_collect() { ops_ready_json; }
+
+	local out rc=0
+	out="$(op_hostname_remove 2>&1)" || rc=$?
+	assert_eq 0 "$rc" "op_hostname_remove must not fail with wrong_user: $out"
+	assert_not_contains "$out" "wrong_user"
+	assert_not_contains "$(cat "$yaml")" 'hostname: "drop.example.com"' "removed hostname must stay removed"
+	assert_contains "$(cat "$sc_log")" "--user"
 }
 
 test_op_remove_stops_unit_without_linger_and_fails_closed_on_stop_error() {

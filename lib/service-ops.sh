@@ -65,11 +65,11 @@ service_ops_format_blocker_reason() {
 	hardening_unsupported)
 		printf 'mandatory user-service hardening directives are not supported on this host\n' ;;
 	hardening_unknown)
-		printf 'effective hardening has not been verified for this host/template; run the installer or refresh probe evidence\n' ;;
+		printf "effective hardening has not been verified for this host/template; run 'cftunnel service check --refresh'\n" ;;
 	journal_unavailable)
 		printf 'own-user journal access is unavailable; configure persistent user journal storage on this host\n' ;;
 	journal_unknown)
-		printf 'own-user journal access has not been verified for this host/template\n' ;;
+		printf "own-user journal access has not been verified for this host/template; run 'cftunnel service check --refresh'\n" ;;
 	legacy_conflict)
 		printf 'a legacy system-level cloudflared unit is active or boot-enabled for a managed tunnel; retire it before cutover\n' ;;
 	legacy_state_unknown)
@@ -102,6 +102,9 @@ service_ops_require_start_readiness() {
 	readiness="$(service_readiness_collect)" || die "could not evaluate user-service readiness"
 	ready="$(jq -r '.ready' <<< "$readiness")"
 	if [[ "$ready" == true ]]; then
+		# service_readiness_collect ran in a subshell; populate parent-shell
+		# service path/UID globals before subsequent service_user_command calls.
+		service_ops_ensure_paths || return 1
 		return 0
 	fi
 	reason="$(jq -r '.reason // "unknown"' <<< "$readiness")"
@@ -252,6 +255,7 @@ service_ops_boot_warnings_json() {
 
 service_ops_verify_active() {
 	local unit="${1:-}" snap status
+	service_ops_ensure_paths || return 1
 	snap="$(service_unit_snapshot "$unit")" || return 1
 	status="$(jq -r '.status' <<< "$snap")"
 	if [[ "$status" == active ]]; then
@@ -263,12 +267,14 @@ service_ops_verify_active() {
 
 service_ops_enable_unit() {
 	local unit="${1:-}"
+	service_ops_ensure_paths || return 1
 	service_validate_unit "$unit" || return 1
 	service_user_command enable -- "$unit"
 }
 
 service_ops_enable_and_start_unit() {
 	local unit="${1:-}"
+	service_ops_ensure_paths || return 1
 	service_validate_unit "$unit" || return 1
 	service_user_command enable --now -- "$unit" || return 1
 	service_ops_verify_active "$unit"
@@ -276,6 +282,7 @@ service_ops_enable_and_start_unit() {
 
 service_ops_restart_unit() {
 	local unit="${1:-}"
+	service_ops_ensure_paths || return 1
 	service_validate_unit "$unit" || return 1
 	service_user_command restart -- "$unit" || return 1
 	service_ops_verify_active "$unit"
@@ -291,6 +298,7 @@ service_ops_enable_and_restart_unit() {
 # (ROOT-033, ROOT-034). Never suppresses a genuine stop/disable failure.
 service_ops_stop_and_disable_unit() {
 	local unit="${1:-}" before before_status before_boot after after_status after_boot after_pid disable_rc=0
+	service_ops_ensure_paths || return 1
 	service_validate_unit "$unit" || return 1
 	before="$(service_unit_snapshot "$unit")" || return 1
 	before_status="$(jq -r '.status' <<< "$before")"
